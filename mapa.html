@@ -2500,7 +2500,7 @@
     { tgt: P(800, 1045, 2), cam: P(1005, 715, 34), hour: 16.9, fog: [900, 6000], tilt: .9, fov: 50, pins: [] },
     { tgt: P(560, 455, 1), cam: P(452, 212, 27), hour: 17.05, clock: 17.1, fog: [900, 6000], tilt: .9, fov: 48, pins: [] },
     { tgt: CER_AT(0, 3.2, 3), cam: CER_AT(0, 4.6, -37), hour: 18.72, clock: 17.25, hold: 1.6, fog: [650, 2600], tilt: 1.2, fov: 50, pins: [['cerimonia', P(598, 478, 12)]] },
-    { tgt: P(705, 520, 3), cam: P(598, 605, 7.5), hour: 18.76, clock: 17.6, fog: [650, 2600], tilt: 1.1, fov: 52, pass: true, pins: [] },
+    { tgt: P(700, 505, 0), cam: P(545, 660, 34), hour: 18.76, clock: 17.6, fog: [650, 2600], tilt: 1.1, fov: 52, pass: true, pins: [] },
     { tgt: FW(430, 1100, 2.4), cam: FW(470, 1270, 3.2), hour: 18.8, clock: 17.9, fog: [650, 2600], tilt: 1.1, fov: 52, pins: [] },
     { tgt: FW(430, 800, 2.2), cam: FW(430, 1010, 2.6), hour: 19.3, roof: 0, fog: [650, 2600], tilt: 1.1, fov: 56, pass: true, pins: [] },
     { tgt: FW(720, 700, 1.8), cam: FW(420, 845, 2.8), hour: 19.7, roof: 0, fog: [650, 2600], tilt: 1.1, fov: 56, pass: true, pins: [] },
@@ -2765,7 +2765,7 @@
     else if (!perfDone) { perfN++; if (perfN > 40) perfAcc += dt; if (perfN === 160) { if (perfAcc / 120 > 1 / 27 && Q > 0) degrade(); else perfDone = true; perfN = 0; perfAcc = 0; } }
   }
   requestAnimationFrame(frame);
-  if (new URLSearchParams(location.search).has('debug')) window.__dbg = { THREE, scene, sun, renderer, camera, composer, setTime, K, P, FW, V3, CARI_ON, shot: (o) => { OVR = o; }, free: () => { OVR = null; }, goTo: (i) => { const m = marks.find(mm => mm.hold && mm.i === i), r = tourEl.getBoundingClientRect(); window.scrollTo({ top: window.scrollY + r.top + ((m.a + m.b) / 2) / costTotal * (r.height - window.innerHeight), behavior: 'instant' }); cS = (m.a + m.b) / 2; } };
+  if (new URLSearchParams(location.search).has('debug')) window.__dbg = { THREE, scene, sun, renderer, camera, composer, setTime, K, P, FW, V3, CARI_ON, shot: (o) => { OVR = o; }, free: () => { OVR = null; }, cost: (c) => { window.scrollTo({ top: costToY(c), behavior: 'instant' }); cS = c; }, marks: () => marks, goTo: (i) => { const m = marks.find(mm => mm.hold && mm.i === i), r = tourEl.getBoundingClientRect(); window.scrollTo({ top: window.scrollY + r.top + ((m.a + m.b) / 2) / costTotal * (r.height - window.innerHeight), behavior: 'instant' }); cS = (m.a + m.b) / 2; } };
 
   /* ═══ Cerimônia alternativa (easter egg): convidados entrando, noivo no cavalo branco,
          noivo descendo do helicóptero pelo cabelão loiro, beijo e fogos. Animação de propósito tosquinha. ═══ */
