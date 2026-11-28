@@ -2675,6 +2675,19 @@
   const scrollToKey = (i) => { const m = marks.find(mm => mm.hold && mm.i === i), r = tourEl.getBoundingClientRect(); const f = ((m.a + m.b) / 2) / costTotal; window.scrollTo({ top: window.scrollY + r.top + f * (r.height - window.innerHeight), behavior: 'smooth' }); };
   let cS = 0;
   let OVR = null;
+  // "coleira" do scroll: a página não pode correr na frente da câmera (senão a pessoa sai do mapa e cai no rodapé)
+  const LEAD = .8, costToY = (c) => { const r = tourEl.getBoundingClientRect(); return window.scrollY + r.top + (c / costTotal) * (r.height - window.innerHeight); };
+  const leashOn = () => !free && !ALT.on && !OVR;
+  const ahead = () => scrollCost() - cS;
+  window.addEventListener('wheel', (e) => { if (!leashOn()) return; if ((e.deltaY > 0 && ahead() > LEAD) || (e.deltaY < 0 && ahead() < -LEAD)) e.preventDefault(); }, { passive: false });
+  let ltY = null;
+  window.addEventListener('touchstart', (e) => { ltY = e.touches[0].clientY; }, { passive: true });
+  window.addEventListener('touchmove', (e) => { if (!leashOn() || ltY === null) return; const y = e.touches[0].clientY, down = ltY - y > 0; ltY = y;
+    if ((down && ahead() > LEAD) || (!down && ahead() < -LEAD)) e.preventDefault(); }, { passive: false });
+  let leashBusy = false;
+  window.addEventListener('scroll', () => { if (!leashOn() || leashBusy) return; const a = ahead();
+    const r = tourEl.getBoundingClientRect(), pastEnd = r.bottom < window.innerHeight * .98 && cS < costTotal - .05;
+    if (a > LEAD + .15 || a < -LEAD - .15 || pastEnd) { leashBusy = true; window.scrollTo({ top: costToY(Math.max(0, Math.min(costTotal, cS + Math.sign(a || 1) * LEAD))), behavior: 'instant' }); requestAnimationFrame(() => leashBusy = false); } }, { passive: true });
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.max(0, Math.min((now - last) / 1000, .1)); last = now;
