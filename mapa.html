@@ -2800,6 +2800,7 @@
     window.removeEventListener('wheel', onWheel); window.removeEventListener('touchstart', onTS); window.removeEventListener('touchmove', onTM); window.removeEventListener('keydown', onKey);
     altSkip.style.display = 'none'; altHint.style.display = 'none'; if (ALTX.root) ALTX.root.visible = false;
     window.scrollTo(0, ALTX.y0 || window.scrollY); gateUntil = performance.now() + 1500; gateDone = true;   // segura o embalo do dedo: volta exatamente para a cerimônia
+    ALTX.watched = true; altButtonShow(false);   // depois de assistir (ou pular), o botão some
   };
   window.__alt = { start: () => altStart(), set: (v) => { altTarget = v; ALT.t = v; } };
   altBtn.addEventListener('click', altStart); altSkip.addEventListener('click', altEnd);
@@ -2945,6 +2946,7 @@
   const gateBlock = (e) => { if (performance.now() < gateUntil && !ALT.on) e.preventDefault(); };
   window.addEventListener('wheel', gateBlock, { passive: false }); window.addEventListener('touchmove', gateBlock, { passive: false });
   function altButtonShow(on) {
+    if (ALTX.watched) on = false;
     altBtn.classList.toggle('show', on); altDim.classList.toggle('show', on);
     if (on && !gateDone) { gateDone = true; gateUntil = performance.now() + 2600; }
   }
