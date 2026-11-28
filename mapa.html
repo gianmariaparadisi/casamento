@@ -2776,7 +2776,8 @@
 
   // ── controle por rolagem enquanto a cerimônia alternativa está ativa ──
   let altTarget = 0, lastTouchY = null;
-  const altInput = (dy) => { altTarget = Math.max(0, Math.min(1.0001, altTarget + dy / 5200)); };
+  const altInput = (dy) => { dy = Math.max(-140, Math.min(140, dy));   // dedo pesado não pula cenas
+    altTarget = Math.max(0, Math.min(1.0001, Math.min(ALT.t + .035, altTarget + dy / 6500))); };
   const onWheel = (e) => { if (!ALT.on) return; e.preventDefault(); altInput(e.deltaY * (e.deltaMode === 1 ? 30 : 1)); };
   const onTS = (e) => { if (!ALT.on) return; lastTouchY = e.touches[0].clientY; };
   const onTM = (e) => { if (!ALT.on) return; e.preventDefault(); const y = e.touches[0].clientY; if (lastTouchY !== null) altInput((lastTouchY - y) * 2.2); lastTouchY = y; };
@@ -2827,8 +2828,19 @@
     // noivo 1 no cavalo branco
     const g1 = figure(0x1C1C22, 0xC68E62, 0x2A1E16, false); root.add(g1); ALTX.g1 = g1;
     const horse = new THREE.Group(); root.add(horse); ALTX.horse = horse;
-    parts('Horse', 3.1).then(pp => pp.forEach(({ geo }) => { const m = new THREE.Mesh(geo, std({ color: 0xF5F2EA, roughness: .6 })); m.castShadow = true; horse.add(m); })).catch(() => {
-      const b = new THREE.Mesh(new THREE.CapsuleGeometry(.5, 1.6, 4, 10).rotateX(Math.PI / 2), std({ color: 0xF5F2EA })); b.position.y = 1.4; horse.add(b); });
+    { const WH = std({ color: 0xFAF7F0, roughness: .55 }), MN = std({ color: 0xE9E1D0, roughness: .7 }), HF = std({ color: 0x3A3430, roughness: .6 }), SD = std({ color: 0x7A1F2B, roughness: .6 });
+      const add = (m, geo, x, y, z, rx = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; horse.add(o); return o; };
+      add(WH, new THREE.CapsuleGeometry(.55, 1.5, 6, 14).rotateX(Math.PI / 2), 0, 1.75, 0);                        // corpo
+      add(WH, new THREE.CylinderGeometry(.28, .42, 1.2, 12), 0, 2.45, 1.05, -.6);                                     // pescoço
+      add(WH, new THREE.CapsuleGeometry(.22, .6, 4, 10).rotateX(Math.PI / 2 - .5), 0, 2.95, 1.55);                   // cabeça
+      for (const sx of [-.12, .12]) add(WH, new THREE.ConeGeometry(.07, .22, 6), sx, 3.3, 1.35);                       // orelhas
+      for (let i = 0; i < 7; i++) add(MN, new THREE.BoxGeometry(.1, .32, .2), 0, 3.05 - i * .14, 1.25 - i * .12, -.6); // crina
+      ALTX.tail = add(MN, new THREE.CylinderGeometry(.06, .16, 1.1, 8).translate(0, -.55, 0), 0, 2.05, -1.25, .5);
+      add(SD, new THREE.BoxGeometry(.9, .12, .9), 0, 2.33, -.05);                                                          // manta da sela
+      ALTX.legs = [[-.3, .75], [.3, .75], [-.3, -.75], [.3, -.75]].map(([x, z]) => { const lg = new THREE.Group(); lg.position.set(x, 1.45, z); horse.add(lg);
+        const up = new THREE.Mesh(new THREE.CylinderGeometry(.12, .1, 1.35, 8).translate(0, -.68, 0), WH); up.castShadow = true; lg.add(up);
+        const hf = new THREE.Mesh(new THREE.CylinderGeometry(.12, .13, .14, 8), HF); hf.position.y = -1.38; lg.add(hf); return lg; });
+      horse.scale.setScalar(1.15); }
     // helicóptero
     const heli = new THREE.Group(), HB = std({ color: 0x24406E, roughness: .4, metalness: .3 }), HW = std({ color: 0xF2F2F2, roughness: .4 });
     const hb = new THREE.Mesh(new THREE.CapsuleGeometry(1.6, 2.6, 6, 16).rotateZ(Math.PI / 2), HB); heli.add(hb);
@@ -2868,7 +2880,7 @@
     cam.copy(ca).lerp(cb, e); tgt.copy(ga).lerp(gb, e); };
   const _c = V3(), _g = V3(), m4a = new THREE.Matrix4(), qa = new THREE.Quaternion(), ea = new THREE.Euler();
   function altFrame(dt, camera, camTgt) {
-    ALT.t += (altTarget - ALT.t) * Math.min(1, dt * 4); const t = ALT.t; ALTX.ts += dt;
+    { const d = altTarget - ALT.t, mx = .055 * dt; ALT.t += Math.max(-mx * 2, Math.min(mx, d * Math.min(1, dt * 3))); } const t = ALT.t; ALTX.ts += dt;
     if (altTarget >= 1 && t > .997) { altEnd(); return null; }
     ALTX.root.visible = true;
     altCam(t, _c, _g); camera.position.copy(_c); camTgt.copy(_g); camera.lookAt(camTgt);
@@ -2888,9 +2900,16 @@
       ALTX.horse.visible = hOut < 1; ALTX.g1.visible = true;
       const hln = hOut > 0 ? lerp(-1.8, -40, hOut) : lerp(-36, -1.8, hIn), hlx = hOut > 0 ? lerp(-2.2, 0, hOut) : lerp(0, -2.2, hIn);
       place(ALTX.horse, hlx, Math.abs(Math.sin(ALTX.ts * 8)) * .12 * (hIn < 1 || hOut > 0 ? 1 : 0), hln, hOut > 0 ? AN + Math.PI : AN);
-      if (dis <= 0) place(ALTX.g1, hlx, 2.05, hln, AN);
-      else { const j = ease(dis); place(ALTX.g1, lerp(-2.2, -.75, j), 2.05 * (1 - j) + Math.sin(j * Math.PI) * .8, lerp(-1.8, -1.0, j), AN + Math.PI / 2 * j); }
+      if (dis <= 0) place(ALTX.g1, hlx, 2.35, hln, AN);
+      else { const j = ease(dis); place(ALTX.g1, lerp(-2.2, -.75, j), 2.35 * (1 - j) + Math.sin(j * Math.PI) * .8, lerp(-1.8, -1.0, j), AN + Math.PI / 2 * j); }
     }
+    { const moving = (hIn > 0 && hIn < 1) || (hOut > 0 && hOut < 1), gp = ALTX.ts * 9;
+      ALTX.legs.forEach((lg, k) => lg.rotation.x = moving ? Math.sin(gp + (k % 2 ? Math.PI : 0) + (k > 1 ? .8 : 0)) * .55 : 0);
+      ALTX.tail.rotation.x = .5 + Math.sin(ALTX.ts * 5) * .15;
+      const cw = seg(t, .3, .32) * (1 - seg(t, .43, .46));
+      if (cw > 0) { const hp = ALTX.horse.position, side = hOut > 0 ? -1 : 1;
+        _c.lerp(V3(hp.x, 0, hp.z).addScaledVector(CER_R, 6).addScaledVector(CER_N, -4.5 * side).setY(2.8), cw); _g.lerp(V3(hp.x, 1.9, hp.z), cw);
+        camera.position.copy(_c); camTgt.copy(_g); camera.lookAt(camTgt); } }
     // helicóptero + noivo 2 pendurado pelo cabelo
     const hv = seg(t, .6, .64), dn = ease(seg(t, .68, .835)), leave = ease(seg(t, .9, 1));
     ALTX.heli.visible = hv > 0; ALTX.g2.visible = ALTX.hairRope.visible = t > .62;
