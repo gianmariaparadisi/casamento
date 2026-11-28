@@ -2492,21 +2492,21 @@
   const CER_A = P(488, 338), CER_N = V3(-Math.sin(ROT), 0, -Math.cos(ROT)), CER_R = V3(Math.cos(ROT), 0, -Math.sin(ROT));
   const CER_AT = (lx, y, ln) => V3(CER_A.x + CER_R.x * lx + CER_N.x * ln, y, CER_A.z + CER_R.z * lx + CER_N.z * ln);
   const K = [
-    { tgt: V3(farm.x + 1500, 0, farm.z + 600), cam: V3(farm.x + 9000, 1300, farm.z + 5200), hour: 16.5, fog: [9000, 40000], tilt: .4, fov: 44, pins: [['limeira', CITY_W.clone().setY(80)], ['fazenda', farm.clone().setY(60)]] },
-    { tgt: P(700, 500), cam: P(760, 1700, 95), hour: 16.6, fog: [1500, 14000], tilt: .6, fov: 50, pins: [['fazenda2', P(800, 760, 30)]] },
-    { tgt: P(1480, 1204, 1.9), cam: P(1530, 1202, 2.4), hour: 16.62, fog: [900, 6000], tilt: 1, fov: 42, pins: [] },
-    { tgt: P(760, 1102, 5), cam: P(1110, 1178, 7), hour: 16.68, fog: [900, 6000], tilt: .9, fov: 50, pass: true, pins: [] },
-    { tgt: P(745, 1084, 7), cam: P(757, 1222, 4.6), hour: 16.75, fog: [650, 2600], tilt: .9, fov: 46, pins: [['portal', P(745, 1093, 13.5)]] },
+    { w: 0.4, tgt: V3(farm.x + 1500, 0, farm.z + 600), cam: V3(farm.x + 9000, 1300, farm.z + 5200), hour: 16.5, fog: [9000, 40000], tilt: .4, fov: 44, pins: [['limeira', CITY_W.clone().setY(80)], ['fazenda', farm.clone().setY(60)]] },
+    { w: 0.5, tgt: P(700, 500), cam: P(760, 1700, 95), hour: 16.6, fog: [1500, 14000], tilt: .6, fov: 50, pins: [['fazenda2', P(800, 760, 30)]] },
+    { w: 0.5, tgt: P(1480, 1204, 1.9), cam: P(1530, 1202, 2.4), hour: 16.62, fog: [900, 6000], tilt: 1, fov: 42, pins: [] },
+    { w: 0.6, tgt: P(760, 1102, 5), cam: P(1110, 1178, 7), hour: 16.68, fog: [900, 6000], tilt: .9, fov: 50, pass: true, pins: [] },
+    { w: 0.8, tgt: P(745, 1084, 7), cam: P(757, 1222, 4.6), hour: 16.75, fog: [650, 2600], tilt: .9, fov: 46, pins: [['portal', P(745, 1093, 13.5)]] },
     { tgt: P(800, 1045, 2), cam: P(1005, 715, 34), hour: 16.9, fog: [900, 6000], tilt: .9, fov: 50, pins: [] },
     { tgt: P(560, 455, 1), cam: P(452, 212, 27), hour: 17.05, clock: 17.1, fog: [900, 6000], tilt: .9, fov: 48, pins: [] },
     { tgt: CER_AT(0, 3.2, 3), cam: CER_AT(0, 4.6, -37), hour: 18.72, clock: 17.25, hold: 1.6, fog: [650, 2600], tilt: 1.2, fov: 50, pins: [['cerimonia', P(598, 478, 12)]] },
-    { tgt: P(700, 505, 0), cam: P(545, 660, 34), hour: 18.76, clock: 17.6, fog: [650, 2600], tilt: 1.1, fov: 52, pass: true, pins: [] },
-    { tgt: FW(430, 1100, 2.4), cam: FW(470, 1270, 3.2), hour: 18.8, clock: 17.9, fog: [650, 2600], tilt: 1.1, fov: 52, pins: [] },
+    { w: 0.7, tgt: P(700, 505, 0), cam: P(545, 660, 34), hour: 18.76, clock: 17.6, fog: [650, 2600], tilt: 1.1, fov: 52, pass: true, pins: [] },
+    { w: 0.85, tgt: FW(430, 1100, 2.4), cam: FW(470, 1270, 3.2), hour: 18.8, clock: 17.9, fog: [650, 2600], tilt: 1.1, fov: 52, pins: [] },
     { tgt: FW(430, 800, 2.2), cam: FW(430, 1010, 2.6), hour: 19.3, roof: 0, fog: [650, 2600], tilt: 1.1, fov: 56, pass: true, pins: [] },
     { tgt: FW(720, 700, 1.8), cam: FW(420, 845, 2.8), hour: 19.7, roof: 0, fog: [650, 2600], tilt: 1.1, fov: 56, pass: true, pins: [] },
     { tgt: FW(450, 690, 0), cam: FW(430, 1230, 30), hour: 20.3, roof: 0, fog: [900, 4000], tilt: .8, fov: 50, pins: [] },
-    { tgt: FW(831, 945, 2.2), cam: FW(700, 800, 2.7), hour: 21.7, roof: 0, fog: [650, 2600], tilt: 1.1, fov: 46, pins: [] },
-    { tgt: P(760, 880, 0), cam: P(905, 135, 78), hour: 21.9, fog: [1500, 9000], tilt: .8, fov: 50, pins: [] },
+    { w: 0.6, tgt: FW(831, 945, 2.2), cam: FW(700, 800, 2.7), hour: 21.7, roof: 0, fog: [650, 2600], tilt: 1.1, fov: 46, pins: [] },
+    { w: 0.7, tgt: P(760, 880, 0), cam: P(905, 135, 78), hour: 21.9, fog: [1500, 9000], tilt: .8, fov: 50, pins: [] },
     { tgt: FW(560, 640, 4), cam: add(FW(460, 720), -230, 42, 270), hour: 22.2, roof: 0, fog: [1500, 9000], tilt: .7, pins: [['final', farm.clone().setY(40)]] },
   ];
   K.forEach(k => { k.cam = k.cam || add(k.tgt, ...k.off); k.roof = k.roof ?? 1; k.fov = k.fov || 40; });
@@ -2658,6 +2658,7 @@
         cost += c1.distanceTo(c0) / dist + .5 * t1.distanceTo(t0) / dist + 1.3 * Math.acos(Math.min(1, d0.dot(d1)));
         cum.push(cost); c0.copy(c1); t0.copy(t1);
       }
+      const w = K[i].w ?? 1; for (let s = 0; s < cum.length; s++) cum[s] *= w; cost *= w;   // trechos menos interessantes passam mais rápido
       marks.push({ hold: false, i, a: costTotal, b: costTotal + cost, cum }); costTotal += cost;
     }
   }
@@ -2676,7 +2677,7 @@
   let cS = 0, lastMoveT = 0, idleCue = 0;
   let OVR = null;
   // "coleira" do scroll: a página não pode correr na frente da câmera (senão a pessoa sai do mapa e cai no rodapé)
-  const LEAD = .3, costToY = (c) => { const r = tourEl.getBoundingClientRect(); return window.scrollY + r.top + (c / costTotal) * (r.height - window.innerHeight); };
+  const LEAD = .65, costToY = (c) => { const r = tourEl.getBoundingClientRect(); return window.scrollY + r.top + (c / costTotal) * (r.height - window.innerHeight); };
   const leashOn = () => !free && !ALT.on && !OVR;
   const ahead = () => scrollCost() - cS;
   window.addEventListener('wheel', (e) => { if (!leashOn()) return; if ((e.deltaY > 0 && ahead() > LEAD) || (e.deltaY < 0 && ahead() < -LEAD)) e.preventDefault(); }, { passive: false });
@@ -2696,7 +2697,7 @@
 
     let tilt = 1, fov = 40, fog = [650, 2600], roof = 1;
     if (!free) {
-      { const step = (scrollCost() - cS) * Math.min(dt * 4, 1), mx = 1.1 * dt; cS += Math.max(-mx, Math.min(mx, step)); }   // velocidade máxima da câmera: dedo pesado não atropela o passeio
+      { const step = (scrollCost() - cS) * Math.min(dt * 4, 1), mx = 1.5 * dt; cS += Math.max(-mx, Math.min(mx, step)); }   // velocidade máxima da câmera: dedo pesado não atropela o passeio
       pS = costToP(cS);
       const i = Math.min(K.length - 2, Math.floor(pS)), f = pS - i, fe = f, u = pS / (K.length - 1);
       const A = K[i], B = K[i + 1];
