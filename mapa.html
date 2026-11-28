@@ -2799,6 +2799,7 @@
     ALT.on = false; document.documentElement.style.overflow = '';
     window.removeEventListener('wheel', onWheel); window.removeEventListener('touchstart', onTS); window.removeEventListener('touchmove', onTM); window.removeEventListener('keydown', onKey);
     altSkip.style.display = 'none'; altHint.style.display = 'none'; if (ALTX.root) ALTX.root.visible = false;
+    ALTX.watched = true; altButtonShow(false);
   };
   window.__alt = { start: () => altStart(), set: (v) => { altTarget = v; ALT.t = v; } };
   altBtn.addEventListener('click', altStart); altSkip.addEventListener('click', altEnd);
@@ -2944,6 +2945,7 @@
   const gateBlock = (e) => { if (performance.now() < gateUntil && !ALT.on) e.preventDefault(); };
   window.addEventListener('wheel', gateBlock, { passive: false }); window.addEventListener('touchmove', gateBlock, { passive: false });
   function altButtonShow(on) {
+    if (ALTX.watched) on = false;   // depois de assistir, o botão não volta: o passeio segue normal até o fim
     altBtn.classList.toggle('show', on); altDim.classList.toggle('show', on);
     if (on && !gateDone) { gateDone = true; gateUntil = performance.now() + 2600; }
     if (!on && performance.now() > gateUntil + 8000) gateDone = false;   // volta a pausar se a pessoa voltar mais tarde
