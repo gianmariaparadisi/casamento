@@ -2683,7 +2683,7 @@
 
     let tilt = 1, fov = 40, fog = [650, 2600], roof = 1;
     if (!free) {
-      cS += (scrollCost() - cS) * Math.min(dt * 4, 1);
+      { const step = (scrollCost() - cS) * Math.min(dt * 4, 1), mx = 1.1 * dt; cS += Math.max(-mx, Math.min(mx, step)); }   // velocidade máxima da câmera: dedo pesado não atropela o passeio
       pS = costToP(cS);
       const i = Math.min(K.length - 2, Math.floor(pS)), f = pS - i, fe = f, u = pS / (K.length - 1);
       const A = K[i], B = K[i + 1];
