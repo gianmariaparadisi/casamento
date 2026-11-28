@@ -2790,7 +2790,7 @@
   const onKey = (e) => { if (!ALT.on) return; const k = { ArrowDown: 120, PageDown: 500, ' ': 400, ArrowUp: -120, PageUp: -500 }[e.key]; if (k) { e.preventDefault(); altInput(k); } };
   const altStart = () => {
     if (!ALTX.built) buildAlt();
-    ALT.on = true; ALT.t = 0; altTarget = 0; ALTX.ts = 0; document.documentElement.style.overflow = 'hidden';
+    ALTX.y0 = window.scrollY; ALT.on = true; ALT.t = 0; altTarget = 0; ALTX.ts = 0; document.documentElement.style.overflow = 'hidden';
     window.addEventListener('wheel', onWheel, { passive: false }); window.addEventListener('touchstart', onTS, { passive: true });
     window.addEventListener('touchmove', onTM, { passive: false }); window.addEventListener('keydown', onKey);
     altBtn.classList.remove('show'); altSkip.style.display = 'block'; altHint.style.display = 'block';
@@ -2799,7 +2799,7 @@
     ALT.on = false; document.documentElement.style.overflow = '';
     window.removeEventListener('wheel', onWheel); window.removeEventListener('touchstart', onTS); window.removeEventListener('touchmove', onTM); window.removeEventListener('keydown', onKey);
     altSkip.style.display = 'none'; altHint.style.display = 'none'; if (ALTX.root) ALTX.root.visible = false;
-    ALTX.watched = true; altButtonShow(false);
+    window.scrollTo(0, ALTX.y0 || window.scrollY); gateUntil = performance.now() + 1500; gateDone = true;   // segura o embalo do dedo: volta exatamente para a cerimônia
   };
   window.__alt = { start: () => altStart(), set: (v) => { altTarget = v; ALT.t = v; } };
   altBtn.addEventListener('click', altStart); altSkip.addEventListener('click', altEnd);
@@ -2941,14 +2941,12 @@
   }
 
   // pausa suave na cerimônia: na primeira vez que o botão aparece, a rolagem fica "presa" ~2,5 s para o convite ser notado
-  let gateUntil = 0, gateDone = false;
+  var gateUntil = 0, gateDone = false;
   const gateBlock = (e) => { if (performance.now() < gateUntil && !ALT.on) e.preventDefault(); };
   window.addEventListener('wheel', gateBlock, { passive: false }); window.addEventListener('touchmove', gateBlock, { passive: false });
   function altButtonShow(on) {
-    if (ALTX.watched) on = false;   // depois de assistir, o botão não volta: o passeio segue normal até o fim
     altBtn.classList.toggle('show', on); altDim.classList.toggle('show', on);
     if (on && !gateDone) { gateDone = true; gateUntil = performance.now() + 2600; }
-    if (!on && performance.now() > gateUntil + 8000) gateDone = false;   // volta a pausar se a pessoa voltar mais tarde
   }
   </script>
 </body>
