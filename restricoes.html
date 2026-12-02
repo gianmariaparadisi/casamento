@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Restrições alimentares, Casamento Tiago e Gian" />
+  <title>Restrições alimentares, Tiago e Gian</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <style>
+    .page-hero { padding:140px 5% 70px;background:var(--bg-green);text-align:center;border-bottom:1px solid var(--line-green); }
+    .page-hero__eyebrow { font-size:.75rem;letter-spacing:.25em;text-transform:uppercase;color:var(--sage);margin-bottom:.75rem; }
+    .page-hero__title { font-family:var(--font-display);font-size:clamp(2.2rem,5vw,4rem);font-weight:300;color:var(--text-main);line-height:1.1;margin-bottom:1rem; }
+    .page-hero__sub { font-size:.95rem;color:var(--text-muted);max-width:560px;margin-inline:auto;line-height:1.85; }
+
+    .rest__aviso { background:var(--bg-soft);border:1px solid var(--line);border-radius:var(--radius-lg);padding:1.6rem 2rem;margin-bottom:2.5rem;text-align:center; }
+    .rest__aviso-title { font-family:var(--font-display);font-size:1.25rem;font-weight:400;margin-bottom:.4rem; }
+    .rest__aviso-text { font-size:.9rem;color:var(--text-muted);line-height:1.8;max-width:520px;margin-inline:auto; }
+    .rest__aviso-text strong { color:var(--text-main);font-weight:500; }
+
+    .rest__form-wrap { background:var(--white);border:1px solid var(--line-green);border-radius:var(--radius-lg);padding:2.5rem;box-shadow:var(--shadow-green);max-width:600px;margin-inline:auto; }
+    @media(max-width:600px){ .rest__form-wrap{padding:1.6rem 1.25rem;} }
+    .rest__form-title { font-family:var(--font-display);font-size:1.7rem;font-weight:300;margin-bottom:.4rem; }
+    .rest__form-sub { font-size:.88rem;color:var(--text-muted);line-height:1.7;margin-bottom:1.75rem; }
+
+    .rest-search__row { display:flex;gap:.75rem;align-items:center; }
+    .rest-search__row .rsvp__input { flex:1; }
+    @media(max-width:600px){ .rest-search__row{flex-direction:column;align-items:stretch;} }
+
+    .rest-card { display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 1.25rem;border:1px solid var(--line);border-radius:var(--radius);margin-top:.75rem;background:var(--bg-main);transition:border-color var(--transition),background var(--transition); }
+    .rest-card:hover { border-color:var(--sage);background:var(--bg-green); }
+    .rest-card__nome { font-size:.95rem;font-weight:500;color:var(--text-main); }
+
+    .rest__badge { display:inline-flex;align-items:center;border-radius:999px;padding:.18rem .55rem;font-size:.72rem;font-weight:600;background:var(--bg-green);color:var(--sage-dark);border:1px solid var(--line-green);margin-left:.35rem;white-space:nowrap; }
+    .rest__badge--vazio { background:var(--bg-soft);color:var(--text-muted);border-color:var(--line); }
+
+    .rest-editor__head { padding:.9rem 1rem;background:var(--bg-green);border:1px solid var(--line-green);border-radius:var(--radius);margin-bottom:1.25rem; }
+    .rest-editor__head p { font-size:.86rem;color:var(--sage-dark);line-height:1.55; }
+    .rest-editor__voltar { font-size:.75rem;color:var(--sage);text-decoration:underline;margin-top:.35rem;background:none;border:none;cursor:pointer;padding:0; }
+
+    .rest-member { border:1px solid var(--line-green);border-radius:var(--radius);padding:1rem;margin-bottom:.85rem;background:var(--white);transition:background var(--transition),border-color var(--transition); }
+    .rest-member.is-active { background:var(--bg-green);border-color:var(--sage); }
+    .rest-member__top { display:flex;gap:.7rem;align-items:flex-start;cursor:pointer; }
+    .rest-member__check { margin-top:.25rem;accent-color:var(--sage);width:1rem;height:1rem; }
+    .rest-member__name { font-size:.92rem;font-weight:600;color:var(--text-main);line-height:1.4; }
+    .rest-member__hint { display:block;font-size:.76rem;color:var(--text-muted);margin-top:.1rem; }
+    .rest-member__body { margin:.9rem 0 0 1.7rem;display:none; }
+    .rest-member.is-active .rest-member__body { display:block; }
+    @media(max-width:600px){ .rest-member__body{margin-left:0;} }
+
+    .rest-chips { display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.8rem; }
+    .rest-chip { position:relative; }
+    .rest-chip input { position:absolute;opacity:0;pointer-events:none; }
+    .rest-chip span { display:inline-block;padding:.42rem .8rem;border:1.5px solid var(--line-green);border-radius:999px;font-size:.8rem;color:var(--text-muted);background:var(--white);cursor:pointer;transition:all var(--transition);user-select:none; }
+    .rest-chip input:checked + span { background:var(--sage);border-color:var(--sage);color:#fff; }
+    .rest-chip input:focus-visible + span { outline:2px solid var(--sage-dark);outline-offset:2px; }
+    .rest-chip--none input:checked + span { background:var(--bg-soft);border-color:var(--text-muted);color:var(--text-main); }
+
+    .rest-textarea { width:100%;min-height:78px;resize:vertical;padding:.75rem .9rem;border:1.5px solid var(--line-green);border-radius:var(--radius);font:inherit;font-size:.9rem;color:var(--text-main);background:var(--white); }
+    .rest-textarea:focus { outline:none;border-color:var(--sage); }
+    .rest-textarea:disabled { opacity:.5; }
+    .rest-label-sm { display:block;font-size:.78rem;color:var(--text-muted);margin-bottom:.35rem; }
+
+    .rest__actions { display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem; }
+    .rest__actions .btn--primary { flex:1;min-width:180px; }
+
+    .rest__sucesso { text-align:center;padding:1.5rem 0; }
+    .rest__sucesso-icon { font-size:2.4rem;margin-bottom:.5rem; }
+    .rest__sucesso h3 { font-family:var(--font-display);font-size:1.7rem;font-weight:300;margin-bottom:.5rem; }
+    .rest__sucesso p { font-size:.9rem;color:var(--text-muted);line-height:1.7; }
+    .rest__sucesso-lista { margin-top:1.25rem;text-align:left;background:var(--bg-soft);border:1px solid var(--line);border-radius:var(--radius);padding:1rem; }
+    .rest__sucesso-lista p { display:flex;justify-content:space-between;gap:.75rem;font-size:.82rem;color:var(--text-muted);padding:.45rem 0;border-bottom:1px solid var(--line);text-align:right; }
+    .rest__sucesso-lista p:last-child { border-bottom:none; }
+    .rest__sucesso-lista strong { color:var(--text-main);text-align:left; }
+  </style>
+</head>
+<body>
+
+  <header class="nav" id="nav">
+    <div class="nav__inner">
+      <a href="index.html" class="nav__logo-wrap">
+        <img src="assets/img/monograma_light.png" alt="" class="site-logo site-logo--mono" aria-hidden="true">
+        <span>Tiago e Gian</span>
+      </a>
+      <nav class="nav__links" id="navLinks" aria-label="Menu principal">
+        <a href="index.html#evento" data-it="La Giornata">O Dia</a>
+        <a href="index.html#cerimonia" data-it="Luogo &amp; Info">Local & Orientações</a>
+        <a href="presentes.html" data-it="Regali">Presentes</a>
+        <div class="nav__dropdown">
+          <button class="nav__dropdown-toggle" aria-haspopup="true">
+            <span data-it="Informazioni">Informações</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="nav__dropdown-menu">
+            <a href="mapa.html" data-it="Mappa della Fazenda">Mapa da Fazenda</a>
+            <a href="mapa.html#mesas" data-it="Mappa dei tavoli">Mapa das mesas</a>
+            <a href="fotos.html" data-it="Album di Foto">Álbum de Fotos</a>
+            <a href="padrinhos.html" data-it="Per i Testimoni">Para os Padrinhos</a>
+            <a href="transfer.html" data-it="Transfer">Transfer</a>
+            <a href="hospedagem.html" data-it="Dove Alloggiare">Hospedagem</a>
+          </div>
+        </div>
+        <a href="jogos.html" class="nav__key" aria-label="Segredo">
+          <img src="assets/img/icon-key.png" alt="" style="width:20px;height:20px;object-fit:contain;vertical-align:middle">
+        </a>
+        <a href="index.html#rsvp" class="nav__cta" data-it="Confermare presenza">Confirmar presença</a>
+      </nav>
+      <button class="nav__hamburger" id="hamburger" aria-label="Abrir menu" aria-expanded="false" aria-controls="navLinks">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="page-hero">
+    <p class="page-hero__eyebrow reveal" data-it="Con cura per tutti voi">Com carinho e cuidado</p>
+    <h1 class="page-hero__title reveal" data-it-html="Restrizioni<br><em>alimentari</em>">Restrições<br><em>alimentares</em></h1>
+    <p class="page-hero__sub reveal" data-it="Per prenderci cura di tutti voi, stiamo dando un&#39;occhiata alle restrizioni alimentari. Il buffet e il menù sono già definiti, ma possiamo ancora fare qualche aggiustamento o preparare piatti specifici per gli ospiti che ne hanno bisogno.">
+      Para cuidar de todos vocês, estamos dando uma olhada nas restrições alimentares. O buffet e o cardápio já estão fechados, mas ainda temos abertura para fazer alguns ajustes ou separar pratos específicos para convidados queridos que tenham algum tipo de restrição.
+    </p>
+  </div>
+
+  <section class="section">
+    <div class="container container--narrow">
+
+      <div class="rest__aviso reveal">
+        <img src="assets/img/hint-food.png" alt="" style="width:4.5rem;height:4.5rem;object-fit:contain;display:block;margin:0 auto .5rem">
+        <h3 class="rest__aviso-title" data-it="Avvisateci qui, senza impegno">Avisem a gente aqui, sem compromisso</h3>
+        <p class="rest__aviso-text" data-it-html="Chiediamo gentilmente a chi ha qualsiasi tipo di restrizione, che siano <strong>allergie, intolleranze, scelte alimentari</strong> o altro, di farcelo sapere qui sotto. Non preoccupatevi: vogliamo solo che vi godiate tantissimo la festa.">
+          Pedimos gentilmente que todos que tenham qualquer tipo de restrição, sejam <strong>alergias, intolerâncias, restrições dietéticas</strong> ou outras, nos avisem aqui embaixo. Não se preocupem: a gente só quer que vocês aproveitem super bem a festa.
+        </p>
+      </div>
+
+      <div class="rest__form-wrap reveal" id="restFormWrap">
+        <h2 class="rest__form-title" data-it="Cerca il tuo nome">Busque seu nome</h2>
+        <p class="rest__form-sub" data-it="Lo stesso nome della conferma di presenza. Qui non confermi nulla: indichi solo se tu (o qualcuno del tuo gruppo) ha qualche restrizione.">
+          O mesmo nome da confirmação de presença. Aqui você não confirma nada: só conta pra gente se você (ou alguém do seu grupo) tem alguma restrição.
+        </p>
+
+        <div id="restBusca">
+          <label class="rsvp__label" for="restNomeBusca" data-it="Scrivi il tuo nome">Digite seu nome</label>
+          <div class="rest-search__row">
+            <input type="text" id="restNomeBusca" class="rsvp__input" placeholder="Ex: Tiago" autocomplete="name" aria-label="Nome do convidado" data-it-aria-label="Nome dell&#39;ospite" />
+            <button class="btn btn--primary" id="btnBuscarRest" type="button" onclick="buscarRest()" data-it="Cerca">Buscar</button>
+          </div>
+          <p class="rsvp__hint" id="restHint" data-it="Scrivi il tuo nome come appare nell&#39;invito.">Digite seu nome como ele aparece no convite.</p>
+        </div>
+
+        <div id="restResultado" style="margin-top:1rem"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <div class="flourish-wrap" style="padding:1.5rem 0 0"><img src="assets/img/footer-flourish.png" alt="" style="max-width:440px;width:85%;display:inline-block"></div>
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p class="footer__names" aria-label="Tiago e Gian">
+      <img src="assets/img/logohorizontal_light.png" alt="Tiago e Gian" class="site-logo site-logo--footer">
+    </p>
+      <p class="footer__date">12 · 12 · 2026</p>
+      <a href="mailto:casamento.tiagoegian@gmail.com" class="footer__email">casamento.tiagoegian@gmail.com</a>
+      <div class="footer__links">
+        <a href="index.html" data-it="← Torna al sito">← Voltar ao site</a>
+        <a href="mapa.html#mesas" data-it="Mappa dei tavoli">Mapa das mesas</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/delights.js"></script>
+  <script>
+  {
+    const REST_API = (typeof API_URL !== "undefined")
+      ? API_URL
+      : "https://script.google.com/macros/s/AKfycbyM4Z8xwYYEDRLaofBISOQJKKsn_tCeUuIl1wbLlQRmfjnK5E2DE94tv7HTAQvfwXQ7kg/exec";
+
+    const T = (pt, it) => (window.I18N && I18N.t) ? I18N.t(pt, it) : pt;
+
+    // Opções rápidas. O valor salvo na planilha é sempre em português.
+    const OPCOES = [
+      ["Vegetariano",            "Vegetariano"],
+      ["Vegano",                 "Vegano"],
+      ["Sem glúten / celíaco",   "Senza glutine / celiaco"],
+      ["Sem lactose",            "Senza lattosio"],
+      ["Alergia a frutos do mar","Allergia ai frutti di mare"],
+      ["Alergia a castanhas / amendoim", "Allergia a frutta secca / arachidi"],
+      ["Alergia a ovo",          "Allergia alle uova"],
+      ["Diabetes / sem açúcar",  "Diabete / senza zucchero"],
+      ["Outra",                  "Altro"]
+    ];
+    const NENHUMA = "Nenhuma restrição";
+
+    let selecionado = null;
+    let grupo = [];
+    let existentes = new Map(); // rowId -> { restricoes, detalhes }
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    }
+    function chave(p) { return String(p?.rowId || p?.nome || "").trim(); }
+
+    function setHint(msg, tipo) {
+      const h = document.getElementById("restHint");
+      if (!h) return;
+      h.textContent = msg;
+      h.style.color = tipo === "erro" ? "var(--terracotta)" : "var(--sage)";
+    }
+
+    function resumo(reg) {
+      if (!reg) return "";
+      const partes = [];
+      if (reg.restricoes) partes.push(reg.restricoes);
+      if (reg.detalhes) partes.push(reg.detalhes);
+      return partes.join(" · ");
+    }
+
+    window.buscarRest = async function () {
+      const input = document.getElementById("restNomeBusca");
+      const nome = (input?.value || "").trim();
+      const btn = document.getElementById("btnBuscarRest");
+      const out = document.getElementById("restResultado");
+
+      if (!nome) {
+        setHint(T("Digite seu nome para buscar.", "Scrivi il tuo nome per cercare."), "info");
+        input?.focus();
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>';
+      out.innerHTML = "";
+
+      try {
+        const resp = await fetch(`${REST_API}?nome=${encodeURIComponent(nome)}`);
+        const dados = await resp.json();
+        const lista = Array.isArray(dados) ? dados : (dados ? [dados] : []);
+        btn.disabled = false;
+        btn.textContent = T("Buscar", "Cerca");
+
+        if (!lista.length) {
+          out.innerHTML = `<p class="rsvp__msg rsvp__msg--info">
+            ${T("Não encontramos esse nome. Tente pelo primeiro nome ou sobrenome.", "Non abbiamo trovato questo nome. Prova con il nome o il cognome.")}<br>
+            ${T("Se preferir, escreva pra gente:", "Se preferisci, scrivici:")} <a href="mailto:casamento.tiagoegian@gmail.com" style="color:var(--terracotta-hover)">casamento.tiagoegian@gmail.com</a>
+          </p>`;
+          return;
+        }
+
+        setHint(`${T("Encontramos", "Abbiamo trovato")} ${lista.length > 1 ? lista.length + T(" nomes", " nomi") : T("1 nome", "1 nome")}. ${T("Selecione o seu.", "Seleziona il tuo.")}`, "info");
+        lista.forEach(item => {
+          const card = document.createElement("div");
+          card.className = "rest-card";
+          card.innerHTML = `
+            <div style="flex:1"><p class="rest-card__nome">${esc(item.nome)}</p></div>
+            <button class="btn btn--outline btn--sm" type="button">${T("Sou eu", "Sono io")}</button>`;
+          card.querySelector("button").addEventListener("click", () => selecionar(item, lista));
+          out.appendChild(card);
+        });
+      } catch (err) {
+        console.error(err);
+        btn.disabled = false;
+        btn.textContent = T("Buscar", "Cerca");
+        out.innerHTML = `<p class="rsvp__msg rsvp__msg--erro">
+          ${T("Não conseguimos buscar agora. Tente de novo ou escreva para", "Non siamo riusciti a cercare. Riprova o scrivi a")}
+          <a href="mailto:casamento.tiagoegian@gmail.com" style="color:var(--terracotta-hover)">casamento.tiagoegian@gmail.com</a>.</p>`;
+      }
+    };
+
+    async function selecionar(item, todos) {
+      selecionado = item;
+      const mesmoGrupo = item.grupo ? (todos || []).filter(p => p.grupo === item.grupo) : [item];
+      const mapa = new Map();
+      [item, ...mesmoGrupo].forEach(p => mapa.set(chave(p), p));
+      grupo = Array.from(mapa.values()).sort((a, b) => {
+        if (a.rowId === item.rowId) return -1;
+        if (b.rowId === item.rowId) return 1;
+        return String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR");
+      });
+
+      existentes = new Map();
+      try {
+        const rowIds = grupo.map(p => p.rowId).filter(Boolean).join(",");
+        const resp = await fetch(`${REST_API}?action=restricoesBusca&rowIds=${encodeURIComponent(rowIds)}`);
+        const json = await resp.json();
+        (json.registros || []).forEach(r => existentes.set(String(r.rowId), r));
+      } catch (e) {
+        console.warn("Restrições anteriores não carregadas.", e);
+      }
+      renderEditor();
+    }
+
+    function renderEditor() {
+      const out = document.getElementById("restResultado");
+      const temGrupo = grupo.length > 1;
+      out.innerHTML = `
+        <div class="rest-editor__head">
+          <p>${T("Olá,", "Ciao,")} <strong>${esc(selecionado?.nome)}</strong>!<br>
+            ${temGrupo
+              ? T("Marque você e, se quiser, outras pessoas do seu grupo que tenham alguma restrição.", "Seleziona te e, se vuoi, altre persone del tuo gruppo che hanno qualche restrizione.")
+              : T("Marque as restrições abaixo.", "Indica le restrizioni qui sotto.")}
+          </p>
+          <button type="button" class="rest-editor__voltar" onclick="voltarRest()">${T("← Não sou eu, buscar outro nome", "← Non sono io, cerca un altro nome")}</button>
+        </div>
+        <div id="restMembros">${grupo.map((p, i) => renderPessoa(p, i === 0)).join("")}</div>
+        <div id="restErro" style="margin-top:.75rem"></div>
+        <div class="rest__actions">
+          <button class="btn btn--primary" type="button" id="btnSalvarRest" onclick="salvarRest()">${T("Enviar", "Invia")}</button>
+          <button class="btn btn--outline" type="button" onclick="voltarRest()">${T("Voltar", "Indietro")}</button>
+        </div>`;
+
+      out.querySelectorAll(".rest-member").forEach(card => {
+        const check = card.querySelector(".rest-member__check");
+        check.addEventListener("change", () => card.classList.toggle("is-active", check.checked));
+        // "Nenhuma restrição" desmarca as outras e vice-versa
+        card.querySelectorAll(".rest-chip input").forEach(inp => {
+          inp.addEventListener("change", () => {
+            if (!inp.checked) return;
+            if (inp.value === NENHUMA) {
+              card.querySelectorAll('.rest-chip input').forEach(o => { if (o !== inp) o.checked = false; });
+            } else {
+              const n = card.querySelector(`.rest-chip input[value="${NENHUMA}"]`);
+              if (n) n.checked = false;
+            }
+          });
+        });
+      });
+    }
+
+    function renderPessoa(p, principal) {
+      const k = chave(p);
+      const reg = existentes.get(String(p.rowId));
+      const marcadas = new Set(String(reg?.restricoes || "").split(/\s*;\s*/).filter(Boolean));
+      const ativo = principal || !!reg;
+      const badge = reg
+        ? `<span class="rest__badge">${esc(T("já informado", "già indicato"))}</span>`
+        : "";
+      const chips = OPCOES.map(([pt, it]) => `
+        <label class="rest-chip"><input type="checkbox" value="${esc(pt)}" ${marcadas.has(pt) ? "checked" : ""}><span>${esc(T(pt, it))}</span></label>`).join("")
+        + `<label class="rest-chip rest-chip--none"><input type="checkbox" value="${NENHUMA}" ${marcadas.has(NENHUMA) ? "checked" : ""}><span>${esc(T("Nenhuma restrição", "Nessuna restrizione"))}</span></label>`;
+
+      return `
+        <div class="rest-member ${ativo ? "is-active" : ""}" data-key="${esc(k)}">
+          <label class="rest-member__top">
+            <input class="rest-member__check" type="checkbox" ${ativo ? "checked" : ""}>
+            <span>
+              <span class="rest-member__name">${esc(p.nome)} ${badge}</span>
+              <span class="rest-member__hint">${principal ? T("Você", "Tu") : T("Do seu grupo", "Del tuo gruppo")}</span>
+            </span>
+          </label>
+          <div class="rest-member__body">
+            <div class="rest-chips">${chips}</div>
+            <label class="rest-label-sm">${T("Quer contar mais? (ex.: grau da alergia, o que não pode de jeito nenhum)", "Vuoi aggiungere qualcosa? (es.: gravità dell&#39;allergia, cosa non può assolutamente mangiare)")}</label>
+            <textarea class="rest-textarea" maxlength="500" placeholder="${esc(T("Opcional", "Facoltativo"))}">${esc(reg?.detalhes || "")}</textarea>
+          </div>
+        </div>`;
+    }
+
+    window.salvarRest = async function () {
+      const erro = document.getElementById("restErro");
+      const btn = document.getElementById("btnSalvarRest");
+      erro.innerHTML = "";
+
+      const cards = Array.from(document.querySelectorAll(".rest-member")).filter(c => c.querySelector(".rest-member__check").checked);
+      if (!cards.length) {
+        erro.innerHTML = `<p class="rsvp__msg rsvp__msg--erro">${T("Marque pelo menos uma pessoa.", "Seleziona almeno una persona.")}</p>`;
+        return;
+      }
+
+      const registros = [];
+      for (const card of cards) {
+        const p = grupo.find(x => chave(x) === card.dataset.key) || {};
+        const restricoes = Array.from(card.querySelectorAll(".rest-chip input:checked")).map(i => i.value);
+        const detalhes = card.querySelector(".rest-textarea").value.trim();
+        if (!restricoes.length && !detalhes) {
+          erro.innerHTML = `<p class="rsvp__msg rsvp__msg--erro">${T("Para", "Per")} <strong>${esc(p.nome)}</strong>, ${T("escolha uma opção (ou “Nenhuma restrição”) ou escreva algo.", "scegli un&#39;opzione (o “Nessuna restrizione”) oppure scrivi qualcosa.")}</p>`;
+          return;
+        }
+        registros.push({ rowId: p.rowId || "", nome: p.nome || "", grupo: p.grupo || "", restricoes: restricoes.join("; "), detalhes });
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> ${T("Enviando…", "Invio…")}`;
+
+      try {
+        const resp = await fetch(REST_API, {
+          method: "POST",
+          body: JSON.stringify({ action: "restricao", registros, lang: (window.I18N && I18N.lang) || "pt" })
+        });
+        let json = null;
+        try { json = await resp.json(); } catch (_) {}
+        if (!json || json.sucesso !== true) throw new Error((json && json.erro) || "sem_resposta");
+        sucesso(registros);
+      } catch (err) {
+        console.error(err);
+        btn.disabled = false;
+        btn.textContent = T("Enviar", "Invia");
+        erro.innerHTML = `<p class="rsvp__msg rsvp__msg--erro">
+          ${T("Não conseguimos registrar agora. Tente de novo ou escreva para", "Non siamo riusciti a registrare. Riprova o scrivi a")}
+          <a href="mailto:casamento.tiagoegian@gmail.com" style="color:var(--terracotta-hover)">casamento.tiagoegian@gmail.com</a>.</p>`;
+      }
+    };
+
+    function sucesso(registros) {
+      const out = document.getElementById("restResultado");
+      out.innerHTML = `
+        <div class="rest__sucesso">
+          <div class="rest__sucesso-icon">💛</div>
+          <h3>${T("Obrigado por avisar!", "Grazie per averci avvisato!")}</h3>
+          <p>${T("Já anotamos tudo e vamos cuidar disso com o buffet. Agora é só aproveitar a festa!", "Abbiamo annotato tutto e ce ne occuperemo con il buffet. Ora non resta che godersi la festa!")}</p>
+          <div class="rest__sucesso-lista">
+            ${registros.map(r => `<p><strong>${esc(r.nome)}</strong><span>${esc(resumo(r))}</span></p>`).join("")}
+          </div>
+          <button class="btn btn--outline" type="button" style="margin-top:1.25rem" onclick="voltarRest()">${T("Informar para outra pessoa", "Indicare per un&#39;altra persona")}</button>
+        </div>`;
+      document.getElementById("restFormWrap")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    window.voltarRest = function () {
+      selecionado = null; grupo = []; existentes = new Map();
+      document.getElementById("restResultado").innerHTML = "";
+      const input = document.getElementById("restNomeBusca");
+      if (input) { input.value = ""; input.focus(); }
+      setHint(T("Digite seu nome como ele aparece no convite.", "Scrivi il tuo nome come appare nell&#39;invito."), "info");
+    };
+
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("restNomeBusca")?.addEventListener("keydown", e => {
+        if (e.key === "Enter") window.buscarRest();
+      });
+    });
+  }
+  </script>
+</body>
+</html>
