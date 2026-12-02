@@ -243,6 +243,21 @@ function mascararTelefone(tel) {
 /* ══════════════════════════════════════════════════════════
    5. RSVP — BUSCA
 ══════════════════════════════════════════════════════════ */
+// Mesa do convidado → link para o mapa 3D já focado nela
+function mesaDoConvidado(item) {
+  if (!item || item.status !== "Confirmado") return "";
+  return String(item.mesa || "").trim();
+}
+function mesaLinkHtml(mesa) {
+  const m = String(mesa || "").trim();
+  if (!m) return "";
+  const lang = (window.I18N && window.I18N.lang === "it") ? "?lang=it" : "";
+  return `<a class="convidado__mesa" href="mapa.html${lang}#mesa-${encodeURIComponent(m)}">🪑 ${window.I18N.t("Mesa","Tavolo")} ${escHtml(m)} <span>· ${window.I18N.t("ver no mapa","vedi sulla mappa")} →</span></a>`;
+}
+const MESA_AVISO_HTML = () => `<p class="rsvp__hint mesa__aviso">🪑 ${window.I18N.t(
+  "Algumas mesas estão com um pouquinho mais de gente — juntamos quem se conhece bem. A mesa é um ponto de apoio: fiquem à vontade para circular!",
+  "Alcuni tavoli hanno qualche persona in più — abbiamo unito chi si conosce bene. Il tavolo è un punto d'appoggio: sentitevi liberi di girare!")}</p>`;
+
 window.buscar = async function() {
   const input     = document.getElementById("nomeBusca");
   const nome      = (input?.value || "").trim();
@@ -300,6 +315,7 @@ window.buscar = async function() {
         <img class="convidado__avatar" src="assets/img/${avatarParaNome(item.nome)}" alt="">
         <div class="convidado__info">
           <p class="convidado__nome">${escHtml(item.nome)} ${statusLabel}</p>
+          ${mesaLinkHtml(mesaDoConvidado(item))}
           ${telMascarado
             ? `<p class="convidado__tel">Tel: ${escHtml(telMascarado)}</p>`
             : `<p class="convidado__tel"><em style="color:var(--sage)">${window.I18N.t("Telefone não cadastrado","Telefono non registrato")}</em></p>`}
@@ -308,6 +324,7 @@ window.buscar = async function() {
       card.querySelector("button").addEventListener("click", () => selecionarConvidado(item, lista));
       resultado.appendChild(card);
     });
+    if (lista.some(mesaDoConvidado)) resultado.insertAdjacentHTML("beforeend", MESA_AVISO_HTML());
 
   } catch (err) {
     console.error(err);
@@ -364,6 +381,7 @@ function selecionarConvidado(item, todosDaBusca) {
             ${window.I18N.t("Confirmando","Confermando")}: <strong>${escHtml(item.nome)}</strong>
             ${telMascarado ? "· Tel: " + escHtml(telMascarado) : ""}
           </p>
+          ${mesaLinkHtml(mesaDoConvidado(item))}
           <button type="button" style="font-size:.75rem;color:var(--sage);text-decoration:underline;margin-top:.25rem;background:none;border:none;cursor:pointer" onclick="voltarBusca()">${window.I18N.t("← Buscar outro nome","← Cerca un altro nome")}</button>
         </div>
       </div>
