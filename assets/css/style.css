@@ -1201,3 +1201,9 @@ canvas {
 @media (min-width: 980px) {
   .hero__actions { width: 940px; margin-left: calc((700px - 940px) / 2); }
 }
+
+/* Mesa do convidado (link para o mapa) */
+.convidado__mesa{display:inline-flex;align-items:center;gap:.25rem;margin:.3rem 0 .15rem;padding:.3rem .7rem;border-radius:999px;background:var(--bg-green,#EEF2EA);border:1px solid var(--line-green,#C9D4C2);color:var(--sage-dark,#3F5A3A);font-size:.85rem;font-weight:600;text-decoration:none}
+.convidado__mesa span{font-weight:400;color:var(--sage,#4F6B4A);text-decoration:underline}
+.convidado__mesa:hover{background:#E2EADD}
+.mesa__aviso{margin-top:.75rem;text-align:center}
