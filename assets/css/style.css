@@ -1207,3 +1207,13 @@ canvas {
 .convidado__mesa span{font-weight:400;color:var(--sage,#4F6B4A);text-decoration:underline}
 .convidado__mesa:hover{background:#E2EADD}
 .mesa__aviso{margin-top:.75rem;text-align:center}
+
+/* Card do convidado no celular: mesa em uma linha, botão embaixo (dez/2026) */
+.convidado__info { flex: 1 1 auto; min-width: 0; }
+.convidado__mesa { white-space: nowrap; max-width: 100%; }
+@media (max-width: 560px) {
+  .convidado__card { flex-wrap: wrap; gap: .75rem; padding: 1rem; }
+  .convidado__card > .btn { flex: 1 1 100%; width: 100%; }
+  .convidado__nome { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
+  .convidado__mesa { white-space: normal; flex-wrap: wrap; font-size: .9rem; padding: .4rem .8rem; line-height: 1.3; border-radius: 14px; }
+}
