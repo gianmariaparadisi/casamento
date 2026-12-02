@@ -2986,13 +2986,17 @@
   .mesas-bar button{font:600 13px Inter,system-ui,sans-serif;border:0;border-radius:999px;padding:8px 14px;background:#4F6B4A;color:#fff;cursor:pointer}
   .table-num{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 20px Georgia,serif;color:#3B2A14;background:#FBF8F2;border:3px solid #B87B3E;box-shadow:0 4px 12px rgba(0,0,0,.35);pointer-events:none;opacity:0;transition:opacity .4s}
   .table-num.show{opacity:1}
+  .table-num.mine{width:58px;height:58px;font-size:28px;color:#fff;background:#B87B3E;border-color:#fff;z-index:2;animation:mesaPulse 1.6s ease-in-out infinite}
+  .table-num.dim{opacity:.45!important}
+  @keyframes mesaPulse{0%,100%{box-shadow:0 0 0 0 rgba(184,123,62,.7),0 4px 12px rgba(0,0,0,.35)}50%{box-shadow:0 0 0 16px rgba(184,123,62,0),0 4px 12px rgba(0,0,0,.35)}}
   .zone-lbl{font:600 12px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:rgba(59,42,20,.72);padding:4px 9px;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .4s;white-space:nowrap}
   .zone-lbl.show{opacity:1}
   .mesas-mode .tour__title,.mesas-mode .tour__cue,.mesas-mode .tour__dots,.mesas-mode .alt-btn,.mesas-mode .alt-dim{display:none!important}`;
   document.head.appendChild(st2);
   const mesaLbls = [];
   const mkLbl = (cls, txt, x, y, z) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; const o = new CSS2DObject(d); o.position.set(x, y, z); festa.add(o); mesaLbls.push(d); };
-  (window.__tables || []).forEach(t => mkLbl('table-num', t.n, t.x, t.y + .6, t.z));
+  const tableLbl = {};
+  (window.__tables || []).forEach(t => { mkLbl('table-num', t.n, t.x, t.y + .6, t.z); tableLbl[t.n] = mesaLbls[mesaLbls.length - 1]; });
   [[T('Bar', 'Bar'), 475, 712], [T('Pista', 'Pista'), 655, 700], [T('Palco', 'Palco'), 768, 700], [T('Comida', 'Buffet'), 424, 878], [T('Bolo', 'Torta'), 92, 707], [T('Lounge', 'Lounge'), 297, 708], [T('Entrada', 'Ingresso'), 428, 960], [T('Sorvete', 'Gelato'), 624, 911], [T('Banheiros', 'Bagni'), 831, 960]]
     .forEach(([s, x, y]) => { const v = F(x, y); mkLbl('zone-lbl', s, v.x, FL + 2.2, v.z); });
   const MC = FW(455, 560, 0), NORTH = FW(455, 0, 0).sub(FW(455, 610, 0)).setY(0).normalize(), EAST = FW(900, 610, 0).sub(MC).setY(0).normalize();
@@ -3000,8 +3004,22 @@
     MESAS.on = on; mesasBar.style.display = on ? 'flex' : 'none'; mesasBtn.style.display = on ? 'none' : 'block';
     stageEl.classList.toggle('mesas-mode', on); mesaLbls.forEach(d => d.classList.toggle('show', on));
     if (!on) camera.up.set(0, 1, 0);
-    if (on && location.hash !== '#mesas') history.replaceState(null, '', '#mesas'); if (!on && location.hash === '#mesas') history.replaceState(null, '', location.pathname + location.search);
+    if (on && !/^#mesas?(-|$)/.test(location.hash)) history.replaceState(null, '', '#mesas'); if (!on && /^#mesas?(-|$)/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    if (!on) mesaMine(null);
   }
+  // #mesa-N → abre o mapa das mesas com a mesa N em destaque
+  const barTitle = mesasBar.querySelector('b');
+  function mesaMine(v) {
+    const n = v == null ? null : Object.keys(tableLbl).find(k => k === v || (/^\d+$/.test(v) && +k === +v));
+    Object.entries(tableLbl).forEach(([k, d]) => { d.classList.toggle('mine', k === n); d.classList.toggle('dim', !!n && k !== n); });
+    barTitle.textContent = n ? T('Sua mesa: ', 'Il tuo tavolo: ') + n : T('Mapa das mesas', 'Mappa dei tavoli');
+  }
+  function mesaFromHash() {
+    const m = location.hash.match(/^#mesa-(.+)$/);
+    if (!m) return false;
+    mesasSet(true); mesaMine(decodeURIComponent(m[1]).trim().toUpperCase()); return true;
+  }
+  window.addEventListener('hashchange', () => { if (!mesaFromHash() && location.hash === '#mesas') { mesasSet(true); mesaMine(null); } });
   mesasBtn.addEventListener('click', () => { mesasSet(true); stageEl.scrollIntoView({ block: 'start' }); });
   mesasBar.querySelector('button').addEventListener('click', () => mesasSet(false));
   function mesasFrame(camera, camTgt) {
@@ -3011,6 +3029,7 @@
     camera.up.copy(up); camera.position.set(MC.x, h, MC.z); camTgt.copy(MC); camera.lookAt(camTgt);
   }
   if (location.hash === '#mesas') setTimeout(() => mesasSet(true), 300);
+  else if (/^#mesa-/.test(location.hash)) setTimeout(() => { mesaFromHash(); stageEl.scrollIntoView({ block: 'start' }); }, 300);
   window.__mesasOn = () => MESAS.on;
   </script>
 </body>
