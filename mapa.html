@@ -107,6 +107,7 @@
           </button>
           <div class="nav__dropdown-menu">
             <a href="mapa.html" data-it="Mappa della Fazenda">Mapa da Fazenda</a>
+            <a href="mapa.html#mesas" data-it="Mappa dei tavoli">Mapa das mesas</a>
             <a href="fotos.html" data-it="Album di Foto">Álbum de Fotos</a>
             <a href="padrinhos.html" data-it="Per i Testimoni">Para os Padrinhos</a>
             <a href="transfer.html" data-it="Transfer">Transfer</a>
@@ -1555,9 +1556,12 @@
     fur.add(M.white, C(.12, .1, .14, 0, 0, 0, 12), x, FL + .84, z);
     for (let i = 0; i < 9; i++) flowers.push([x + rr(-.22, .22), FL + .97 + rr(0, .12), z + rr(-.22, .22), rr(.07, .12)]);
   }
-  [[122, 292], [205, 395], [346, 570], [255, 825], [352, 830]].forEach(p => roundTable(...p));
-  [[205, 297], [166, 825]].forEach(p => squareTable(...p));
-  rectTable(120, 392, true); rectTable(164, 542, true); rectTable(255, 567, false); rectTable(432, 570, false);
+  // mesas numeradas (layout do decorador, dez/2026)
+  const TABLES = [];
+  const numCard = (n, x, z, y) => { const tex = canvasTex(128, 96, (g, w, h) => { g.fillStyle = '#FBF8F2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#B87B3E'; g.lineWidth = 6; g.strokeRect(4, 4, w - 8, h - 8); g.fillStyle = '#3B2A14'; g.font = '700 62px Georgia, serif'; g.textAlign = 'center'; g.fillText(String(n), w / 2, 70); });
+    const m = new THREE.MeshBasicMaterial({ map: tex, side: DS }); for (const r of [0, Math.PI / 2]) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(.34, .25), m); pl.position.set(x + .28, y + .14, z); pl.rotation.y = r; festa.add(pl); } };
+  const table = (n, kind, cx, cy, vert) => { if (kind === 'r') roundTable(cx, cy); else if (kind === 's') squareTable(cx, cy); else if (kind === 'R') rectTable(cx, cy, vert); else communal(cx, cy, !vert);
+    const p = F(cx, cy); TABLES.push({ n, x: p.x, z: p.z, y: kind === 'c' ? FL + 1.1 : FL + .8 }); numCard(n, p.x, p.z, kind === 'c' ? FL + 1.08 : FL + .77); };
 
   // arranjos aéreos de plantas (pendurados nas treliças)
   function aerial(x, z, size, y) {
@@ -1577,11 +1581,14 @@
   const bistro = (cx, cy) => { const p = F(cx, cy); fur.add(M.wood, C(.36, .36, .035, 0, 0, 0, 24), p.x, FL + 1.06, p.z); fur.add(M.wood, C(.03, .03, 1.04, 0, 0, 0, 8), p.x, FL + .53, p.z);
     fur.add(M.wood, B(.7, .04, .06), p.x, FL + .03, p.z, .785); fur.add(M.wood, B(.7, .04, .06), p.x, FL + .03, p.z, -.785);
     for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + .5; stool('stoolW', p.x + Math.cos(a) * .62 * FS, p.z + Math.sin(a) * .62 * FS, p.x, p.z); } };
-  [[550, 528], [605, 528], [661, 528], [522, 890], [587, 890], [655, 890]].forEach(p => bistro(...p));
-  const communal = (cx, cy) => { const p = F(cx, cy); fur.add(M.wood, B(.65, .04, 2.1), p.x, FL + 1.06, p.z);
-    for (const s of [-1, 1]) fur.add(M.wood, B(.6, 1.04, .05), p.x, FL + .52, p.z + s * .95 * FS);
-    for (const s of [-1, 1]) for (const t of [-.72, -.24, .24, .72]) stool('stoolR', p.x + s * .55 * FS, p.z + t * FS, p.x, p.z + t * FS); };
-  [[724, 540], [787, 540], [720, 872], [782, 872], [527, 595]].forEach(p => communal(...p));
+  [[688, 513], [734, 517], [707, 562], [692, 837], [741, 837], [786, 837]].forEach(p => bistro(...p));
+  function communal(cx, cy, horiz) { const p = F(cx, cy), ry = horiz ? Math.PI / 2 : 0, ax = (a, b) => horiz ? [p.x + b, p.z + a] : [p.x + a, p.z + b];
+    fur.add(M.wood, B(.65, .04, 2.1), p.x, FL + 1.06, p.z, ry);
+    for (const s of [-1, 1]) { const [x, z] = ax(0, s * .95 * FS); fur.add(M.wood, B(.6, 1.04, .05), x, FL + .52, z, ry); }
+    for (const s of [-1, 1]) for (const t of [-.72, -.24, .24, .72]) { const [x, z] = ax(s * .55 * FS, t * FS), [tx, tz] = ax(0, t * FS); stool('stoolR', x, z, tx, tz); } }
+  [[1, 'r', 269, 903], [2, 's', 183, 898], [3, 'r', 223, 814], [4, 'c', 716, 909, false], [5, 'c', 786, 909, false], [6, 'c', 620, 545, true], [7, 'c', 541, 524, false], [8, 'c', 498, 579, true],
+   [9, 'R', 429, 572, false], [10, 'r', 344, 577], [11, 'R', 255, 570, false], [12, 'R', 163, 527, true], [13, 'R', 120, 403, true], [14, 'r', 202, 403], [15, 'r', 123, 301], [16, 's', 202, 305]].forEach(t => table(...t));
+  window.__tables = TABLES;
 
   // lounges
   const sofaW = (x, z, ry, mods, mat = M_BOUCLE) => { const W = .9 * mods;
@@ -1695,7 +1702,7 @@
       fur.add(M_RATTAN, C(.38, .38, .32, 0, 0, 0, 20), m.x, FL + 2.7, z); fur.add(M.dark, C(.006, .006, 2.2, 0, 0, 0, 4), m.x, FL + 3.95, z);
       flowers.push(['lamp', m.x, FL + 2.6, z]); } }
   // mesa de comida: 4,8 × 2 m logo em frente à entrada do salão, toda decorada e farta
-  { const c = F(428, 893), W = 4.8, D = 2.0, TH = .92, ry = 0, col = (h) => std({ color: h, roughness: .7 });
+  { const c = F(424, 878), W = 4.8, D = 2.0, TH = .92, ry = 0, col = (h) => std({ color: h, roughness: .7 });
     const CLOTH = std({ color: 0xF6F1E6, roughness: .9 }), LIN = std({ color: 0xD9CBB0, roughness: .9 }), GOLD = std({ color: 0xC9A15A, metalness: .7, roughness: .35 }), CER = std({ color: 0xEFE9DD, roughness: .4 });
     fb.add(CLOTH, new THREE.BoxGeometry(W, TH, D), c.x, FL + TH / 2, c.z);
     fb.add(LIN, new THREE.BoxGeometry(W + .04, .3, D + .04), c.x, FL + TH - .15, c.z);
@@ -1716,7 +1723,7 @@
     const L = new THREE.PointLight(0xFFE0B0, 0, 8, 2); L.position.set(c.x, FL + 3.2, c.z); festa.add(L); barLights.push(L);
   }
   // carrinho de sorvetes com toldo listrado
-  { const c = F(240, 905), PINK = std({ color: 0xF2A7B8, roughness: .6 }), WH = std({ color: 0xFBF8F2, roughness: .6 }), MINT = std({ color: 0x9FD8C4, roughness: .6 });
+  { const c = F(624, 911), PINK = std({ color: 0xF2A7B8, roughness: .6 }), WH = std({ color: 0xFBF8F2, roughness: .6 }), MINT = std({ color: 0x9FD8C4, roughness: .6 });
     fb.add(MINT, new THREE.BoxGeometry(1.8, .95, .9), c.x, FL + .55, c.z); fb.add(WH, new THREE.BoxGeometry(1.85, .06, .95), c.x, FL + 1.04, c.z);
     for (const sx of [-.75, .75]) { fb.add(M.dark, new THREE.TorusGeometry(.2, .04, 6, 16).rotateY(Math.PI / 2), c.x + sx, FL + .2, c.z + .45); }
     for (const sx of [-.85, .85]) fb.add(WH, new THREE.CylinderGeometry(.025, .025, 1.3, 6), c.x + sx, FL + 1.7, c.z);
@@ -2678,7 +2685,7 @@
   let OVR = null;
   // "coleira" do scroll: a página não pode correr na frente da câmera (senão a pessoa sai do mapa e cai no rodapé)
   const LEAD = .65, costToY = (c) => { const r = tourEl.getBoundingClientRect(); return window.scrollY + r.top + (c / costTotal) * (r.height - window.innerHeight); };
-  const leashOn = () => !free && !ALT.on && !OVR;
+  const leashOn = () => !free && !ALT.on && !OVR && !(window.__mesasOn && window.__mesasOn());
   const ahead = () => scrollCost() - cS;
   window.addEventListener('wheel', (e) => { if (!leashOn()) return; if ((e.deltaY > 0 && ahead() > LEAD) || (e.deltaY < 0 && ahead() < -LEAD)) e.preventDefault(); }, { passive: false });
   let ltY = null;
@@ -2727,7 +2734,8 @@
       const d = camera.position.distanceTo(controls.target);
       fog = [lerp(380, 3000, smooth(300, 900, d)), lerp(1600, 12000, smooth(300, 900, d))]; roof = fadeTarget;
     }
-    if (ALT.on) { const o = altFrame(dt, camera, camTgt); if (o) { setTime(o.hour); clockH = 17.25; fov = 50; fog = [900, 9000]; tilt = .9; fadeTarget = roof = 1; } }
+    if (MESAS.on) { mesasFrame(camera, camTgt); setTime(16.3); clockH = 18.5; fov = 50; fog = [2000, 12000]; tilt = 0; fadeTarget = roof = 0; }
+    else if (ALT.on) { const o = altFrame(dt, camera, camTgt); if (o) { setTime(o.hour); clockH = 17.25; fov = 50; fog = [900, 9000]; tilt = .9; fadeTarget = roof = 1; } }
     if (OVR) { camera.position.copy(OVR.cam); camTgt.copy(OVR.tgt); camera.lookAt(camTgt); setTime(OVR.hour); clockH = OVR.clock ?? OVR.hour; fov = OVR.fov || 40; fog = OVR.fog || [900, 9000]; tilt = OVR.tilt ?? 1; fadeTarget = roof = OVR.roof ?? 1; }
     if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov + (camera.aspect < .8 ? 8 : 0); }
     const dist = camera.position.distanceTo(camTgt);
@@ -2965,6 +2973,45 @@
     altBtn.classList.toggle('show', on); altDim.classList.toggle('show', on);
     if (on && !gateDone) { gateDone = true; gateUntil = performance.now() + 2600; }
   }
+
+  /* ═══ Mapa das mesas: vista aérea do salão com os números bem grandes ═══ */
+  const MESAS = { on: false };
+  const mesasBtn = document.createElement('button'); mesasBtn.type = 'button'; mesasBtn.className = 'mesas-btn'; mesasBtn.innerHTML = '🪑 ' + T('Ver mesas', 'Vedi i tavoli');
+  const mesasBar = document.createElement('div'); mesasBar.className = 'mesas-bar';
+  mesasBar.innerHTML = '<b>' + T('Mapa das mesas', 'Mappa dei tavoli') + '</b><button type="button">✕ ' + T('Voltar ao passeio', 'Torna al tour') + '</button>';
+  stageEl.append(mesasBtn, mesasBar);
+  const st2 = document.createElement('style'); st2.textContent = `
+  .mesas-btn{position:absolute;left:14px;bottom:18px;z-index:6;font:600 14px Inter,system-ui,sans-serif;padding:10px 16px;border-radius:999px;border:0;background:rgba(255,255,255,.92);color:#3B2A14;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}
+  .mesas-bar{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:12px;padding:8px 8px 8px 18px;border-radius:999px;background:rgba(255,255,255,.95);box-shadow:0 6px 18px rgba(0,0,0,.2);font:600 15px Inter,system-ui,sans-serif;color:#3B2A14;white-space:nowrap}
+  .mesas-bar button{font:600 13px Inter,system-ui,sans-serif;border:0;border-radius:999px;padding:8px 14px;background:#4F6B4A;color:#fff;cursor:pointer}
+  .table-num{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 20px Georgia,serif;color:#3B2A14;background:#FBF8F2;border:3px solid #B87B3E;box-shadow:0 4px 12px rgba(0,0,0,.35);pointer-events:none;opacity:0;transition:opacity .4s}
+  .table-num.show{opacity:1}
+  .zone-lbl{font:600 12px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:rgba(59,42,20,.72);padding:4px 9px;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .4s;white-space:nowrap}
+  .zone-lbl.show{opacity:1}
+  .mesas-mode .tour__title,.mesas-mode .tour__cue,.mesas-mode .tour__dots,.mesas-mode .alt-btn,.mesas-mode .alt-dim{display:none!important}`;
+  document.head.appendChild(st2);
+  const mesaLbls = [];
+  const mkLbl = (cls, txt, x, y, z) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; const o = new CSS2DObject(d); o.position.set(x, y, z); festa.add(o); mesaLbls.push(d); };
+  (window.__tables || []).forEach(t => mkLbl('table-num', t.n, t.x, t.y + .6, t.z));
+  [[T('Bar', 'Bar'), 475, 712], [T('Pista', 'Pista'), 655, 700], [T('Palco', 'Palco'), 768, 700], [T('Comida', 'Buffet'), 424, 878], [T('Bolo', 'Torta'), 92, 707], [T('Lounge', 'Lounge'), 297, 708], [T('Entrada', 'Ingresso'), 428, 960], [T('Sorvete', 'Gelato'), 624, 911], [T('Banheiros', 'Bagni'), 831, 960]]
+    .forEach(([s, x, y]) => { const v = F(x, y); mkLbl('zone-lbl', s, v.x, FL + 2.2, v.z); });
+  const MC = FW(455, 560, 0), NORTH = FW(455, 0, 0).sub(FW(455, 610, 0)).setY(0).normalize(), EAST = FW(900, 610, 0).sub(MC).setY(0).normalize();
+  function mesasSet(on) {
+    MESAS.on = on; mesasBar.style.display = on ? 'flex' : 'none'; mesasBtn.style.display = on ? 'none' : 'block';
+    stageEl.classList.toggle('mesas-mode', on); mesaLbls.forEach(d => d.classList.toggle('show', on));
+    if (!on) camera.up.set(0, 1, 0);
+    if (on && location.hash !== '#mesas') history.replaceState(null, '', '#mesas'); if (!on && location.hash === '#mesas') history.replaceState(null, '', location.pathname + location.search);
+  }
+  mesasBtn.addEventListener('click', () => { mesasSet(true); stageEl.scrollIntoView({ block: 'start' }); });
+  mesasBar.querySelector('button').addEventListener('click', () => mesasSet(false));
+  function mesasFrame(camera, camTgt) {
+    const portrait = camera.aspect < 1, tf = Math.tan(camera.fov * Math.PI / 360), halfN = 26, halfE = 25;   // metros a enquadrar (norte-sul × leste-oeste)
+    const up = portrait ? EAST : NORTH, vHalf = portrait ? halfE : halfN, hHalf = portrait ? halfN : halfE;
+    const h = Math.max(vHalf / tf, hHalf / (tf * camera.aspect)) * 1.05;
+    camera.up.copy(up); camera.position.set(MC.x, h, MC.z); camTgt.copy(MC); camera.lookAt(camTgt);
+  }
+  if (location.hash === '#mesas') setTimeout(() => mesasSet(true), 300);
+  window.__mesasOn = () => MESAS.on;
   </script>
 </body>
 </html>
