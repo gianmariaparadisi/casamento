@@ -31,6 +31,7 @@
     .menu-item:last-child { border-bottom:none; }
     .menu-item__name { font-size:.93rem;color:var(--text-main);line-height:1.45; }
     .menu-item__icons { flex-shrink:0;font-size:1.05rem;letter-spacing:.1em;white-space:nowrap; }
+    .menu-item__icons, .menu-legend > span { filter:drop-shadow(0 0 .6px rgba(60,50,40,.55)); }
     .ic-q { opacity:.55; }
     .ic-q::after { content:"?";font-size:.7rem;font-weight:700;color:var(--terracotta-hover);vertical-align:super;margin-left:-.1em; }
 
@@ -143,9 +144,12 @@
 
     // Símbolos: C carne · P peixe · M camarão · L leite/manteiga · V vegano · l = leite talvez
     const MENU = [
-      { pt:["Welcome", "Para receber"], it:["Welcome", "Benvenuto"], itens:[
-        ["Grissinis", "Grissini", "L"],
-        ["Seleção de nuts", "Selezione di frutta secca", "V"]
+      { pt:["Welcome", "Para receber"], it:["Welcome", "Per accogliere"], itens:[
+        ["Lillet Fresh: Lillet, gin, sweet and sour e H2O Limonetto", "Lillet Fresh: Lillet, gin, sweet and sour e H2O Limonetto", ""],
+        ["Água aromatizada de limão siciliano com hortelã", "Acqua aromatizzata al limone e menta", ""],
+        ["Suco de maracujá com gengibre", "Succo di maracuja e zenzero", ""],
+        ["Chá de flores e frutas do bosque", "Tè ai fiori e frutti di bosco", ""],
+        ["Seleção de grissinis e nuts", "Selezione di grissini e frutta secca", "L"]
       ]},
       { pt:["Aperitivos", "Passados pelos garçons"], it:["Aperitivi", "Serviti dai camerieri"], itens:[
         ["Carpaccio ao molho mostarda na cestinha phyllo", "Carpaccio alla senape in cestino di pasta fillo", "CL"],
@@ -167,12 +171,12 @@
         ["Escondidinho de carne seca com mandioquinha", "Sformato di carne secca e pastinaca", "CL"],
         ["Charcutaria (Parma, copa, salames, lombo)", "Salumi (Parma, coppa, salami, lonza)", "CL"],
         ["Seleção de queijos com frutas frescas e secas", "Selezione di formaggi con frutta fresca e secca", "L"],
-        ["Pães de fermentação natural, focaccias e crostini", "Pani a lievitazione naturale, focacce e crostini", "l"]
+        ["Pães de fermentação natural, focaccias e crostini", "Pani a lievitazione naturale, focacce e crostini", "V"]
       ]},
       { pt:["Jantar", "Servido em bowl"], it:["Cena", "Servita in bowl"], itens:[
         ["Raviollini verde de burrata ao molho pesto de manjericão", "Raviolini verdi di burrata al pesto di basilico", "L"],
         ["Moqueca de pescada amarela", "Moqueca di pesce", "P"],
-        ["Purê de banana da terra", "Purè di platano", "l"],
+        ["Purê de banana da terra", "Purè di platano", "V"],
         ["Farofinha crocante", "Farofa croccante", "L"]
       ]},
       { pt:["Madrugada", "Para a pista"], it:["Notte", "Per la pista"], itens:[
@@ -182,7 +186,7 @@
         ["Sorvete de pistache e de chocolate", "Gelato al pistacchio e al cioccolato", "L"],
         ["Bem-casado", "Bem-casado", "L"],
         ["Pirâmide de Baileys", "Piramide al Baileys", "L"],
-        ["Pão de mel", "Pan di miele", "l"],
+        ["Pão de mel", "Pan di miele", "L"],
         ["Éclair de pistache", "Éclair al pistacchio", "L"],
         ["Éclair tradicional de chocolate", "Éclair classico al cioccolato", "L"],
         ["Bombom de crème brûlée", "Cioccolatino alla crème brûlée", "L"],
@@ -199,7 +203,6 @@
 
     const DRINKS = [
       ["Gin tônica", "Gin tonic", "Gin, água tônica e harmonizações", "Gin, acqua tonica e abbinamenti"],
-      ["Lillet Fresh", "Lillet Fresh", "Lillet, gin, sweet and sour e H2O Limonetto", "Lillet, gin, sweet and sour e H2O Limonetto"],
       ["Gin Basel", "Gin Basel", "Gin, xarope de açúcar, suco de limão e folhas de manjericão", "Gin, sciroppo di zucchero, succo di limone e foglie di basilico"],
       ["Guarita, sal e pepino", "Guarita, sale e cetriolo", "Cítrico, doce e levemente salgado: gin Tanqueray, concentrado de maracujá, água de pepino, sal negro e folha de limoeiro", "Agrumato, dolce e leggermente salato: gin Tanqueray, concentrato di maracuja, acqua di cetriolo, sale nero e foglia di limone"],
       ["Fitzgerald", "Fitzgerald", "Gin, suco de limão, xarope de açúcar e bitter aromático", "Gin, succo di limone, sciroppo di zucchero e bitter aromatico"],
@@ -211,9 +214,6 @@
       ["Shots Busca Vida e Quetzalli", "Shot Busca Vida e Quetzalli"]
     ];
     const OUTRAS = [
-      ["Água aromatizada de limão siciliano com hortelã", "Acqua aromatizzata al limone e menta"],
-      ["Suco de maracujá com gengibre", "Succo di maracuja e zenzero"],
-      ["Chá de flores e frutas do bosque", "Tè ai fiori e frutti di bosco"],
       ["Água com e sem gás", "Acqua naturale e frizzante"],
       ["Coca-Cola normal e zero", "Coca-Cola normale e zero"]
     ];
