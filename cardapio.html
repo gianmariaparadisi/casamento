@@ -42,8 +42,11 @@
     .drink { text-align:center;background:var(--white);border-radius:var(--radius-lg);padding:1.3rem 1.1rem 1.2rem;box-shadow:0 6px 18px rgba(0,0,0,.12); }
     .drink__name { font-family:var(--font-display);font-size:1.85rem;font-weight:500;color:var(--sage-dark);line-height:1.1; }
     .drink__desc { font-size:.92rem;color:var(--text-muted);line-height:1.55;margin-top:.45rem; }
-    .drinks-outras { text-align:center;font-size:.95rem;color:#fff;line-height:1.9;margin-top:2rem;padding-top:1.4rem;border-top:1px solid rgba(255,255,255,.3); }
-    .drinks-outras span { display:block;font-size:.75rem;letter-spacing:.25em;text-transform:uppercase;color:var(--sage-light);margin-bottom:.4rem; }
+    .drinks-outras { text-align:center;margin-top:2.2rem;padding-top:1.6rem;border-top:1px solid rgba(255,255,255,.3);color:#fff; }
+    .drinks-outras__title { font-family:var(--font-display);font-style:italic;font-weight:300;font-size:clamp(2rem,5.5vw,2.6rem);line-height:1.1;margin-bottom:1.1rem; }
+    .destaque { display:grid;gap:.7rem; }
+    .destaque p { background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.28);border-radius:var(--radius-lg);padding:.85rem 1rem;font-family:var(--font-display);font-size:1.6rem;line-height:1.15; }
+    .demais { font-size:.95rem;line-height:1.9;margin-top:1.3rem;color:rgba(255,255,255,.9); }
 
     .menu-foot { text-align:center;font-size:.82rem;color:var(--text-muted);line-height:1.8;margin-top:1.8rem; }
   </style>
@@ -88,8 +91,8 @@
   <div class="page-hero">
     <p class="page-hero__eyebrow reveal" data-it="Cosa si mangia e si beve">O que vai ter pra comer e beber</p>
     <h1 class="page-hero__title reveal" data-it-html="Il nostro<br><em>menù</em>">Nosso<br><em>cardápio</em></h1>
-    <p class="page-hero__sub reveal" data-it="Tutto il menù della festa. I simboli accanto a ogni piatto mostrano cosa contiene. Le bevande sono alla fine.">
-      Todo o cardápio da festa. Os símbolos ao lado de cada prato mostram o que ele leva. As bebidas estão no final.
+    <p class="page-hero__sub reveal" data-it="Tutto il menù della festa. I simboli accanto a ogni piatto mostrano cosa contiene. Il bar e le bevande sono alla fine.">
+      Todo o cardápio da festa. Os símbolos ao lado de cada prato mostram o que ele leva. O bar e as bebidas estão no final.
     </p>
   </div>
 
@@ -172,9 +175,25 @@
         ["Purê de banana da terra", "Purè di platano", "l"],
         ["Farofinha crocante", "Farofa croccante", "L"]
       ]},
-      { pt:["Madrugada", "Para fechar a noite"], it:["Notte", "Per chiudere la serata"], itens:[
-        ["Batata frita", "Patatine fritte", "V"],
-        ["Petit four", "Petit four", "L"]
+      { pt:["Madrugada", "Para a pista"], it:["Notte", "Per la pista"], itens:[
+        ["Batata frita", "Patatine fritte", "V"]
+      ]},
+      { pt:["Docinhos", "Para adoçar a festa"], it:["Dolcetti", "Per addolcire la festa"], itens:[
+        ["Sorvete de pistache e de chocolate", "Gelato al pistacchio e al cioccolato", "L"],
+        ["Bem-casado", "Bem-casado", "L"],
+        ["Pirâmide de Baileys", "Piramide al Baileys", "L"],
+        ["Pão de mel", "Pan di miele", "l"],
+        ["Éclair de pistache", "Éclair al pistacchio", "L"],
+        ["Éclair tradicional de chocolate", "Éclair classico al cioccolato", "L"],
+        ["Bombom de crème brûlée", "Cioccolatino alla crème brûlée", "L"],
+        ["Tortinha de Nutella", "Tortina alla Nutella", "L"],
+        ["Trufa de limão", "Tartufo al limone", "L"],
+        ["Torre de macarons de caramelo e limão siciliano", "Torre di macaron al caramello e limone", "L"]
+      ]},
+      { pt:["Café final", "Para fechar a noite"], it:["Caffè finale", "Per chiudere la serata"], itens:[
+        ["Café", "Caffè", "V"],
+        ["Petit four", "Petit four", "L"],
+        ["Doce feito pelos noivos: caramelo de banana, gianduia de castanha de caju e ganache de chocolate", "Dolce fatto dagli sposi: caramello di banana, gianduia di anacardi e ganache al cioccolato", "l"]
       ]}
     ];
 
@@ -186,14 +205,17 @@
       ["Fitzgerald", "Fitzgerald", "Gin, suco de limão, xarope de açúcar e bitter aromático", "Gin, succo di limone, sciroppo di zucchero e bitter aromatico"],
       ["Carajillo", "Carajillo", "Licor 43 e espresso", "Liquore 43 ed espresso"]
     ];
+    const DESTAQUE = [
+      ["Espumante Nero Brut", "Spumante Nero Brut"],
+      ["Cerveja long neck", "Birra"],
+      ["Shots Busca Vida e Quetzalli", "Shot Busca Vida e Quetzalli"]
+    ];
     const OUTRAS = [
-      ["Espumante Nero Brut", "Spumante Nero Brut"], ["Cerveja long neck", "Birra"],
-      ["Shots Busca Vida e Quetzalli", "Shot Busca Vida e Quetzalli"],
       ["Água aromatizada de limão siciliano com hortelã", "Acqua aromatizzata al limone e menta"],
       ["Suco de maracujá com gengibre", "Succo di maracuja e zenzero"],
       ["Chá de flores e frutas do bosque", "Tè ai fiori e frutti di bosco"],
-      ["Água com e sem gás", "Acqua naturale e frizzante"], ["Coca-Cola normal e zero", "Coca-Cola normale e zero"],
-      ["Café", "Caffè"]
+      ["Água com e sem gás", "Acqua naturale e frizzante"],
+      ["Coca-Cola normal e zero", "Coca-Cola normale e zero"]
     ];
 
     const ICON = { C:"🥩", P:"🐟", M:"🦐", L:"🧀", V:"🌱", l:'<i class="ic-q">🧀</i>' };
@@ -215,13 +237,17 @@
 
     document.getElementById("bebidasLista").innerHTML = `<div class="menu-block menu-block--drinks">
       <div class="menu-block__head">
-        <p class="menu-block__eyebrow">${esc(T("Para brindar", "Per brindare"))}</p>
-        <h2 class="menu-block__title">${esc(T("Bebidas", "Da bere"))}</h2>
+        <p class="menu-block__eyebrow">${esc(T("Drinks da Madison", "Drink della Madison"))}</p>
+        <h2 class="menu-block__title">${esc(T("Bar", "Bar"))}</h2>
       </div>
       <div class="drinks-grid">${DRINKS.map(([pt, it, dpt, dit]) => `<div class="drink">
         <p class="drink__name">${esc(T(pt, it))}</p>${dpt ? `<p class="drink__desc">${esc(T(dpt, dit))}</p>` : ""}
       </div>`).join("")}</div>
-      <p class="drinks-outras"><span>${esc(T("E mais", "E poi"))}</span>${OUTRAS.map(([pt, it]) => esc(T(pt, it))).join(" · ")}</p>
+      <div class="drinks-outras">
+        <p class="drinks-outras__title">${esc(T("Outras bebidas", "Altre bevande"))}</p>
+        <div class="destaque">${DESTAQUE.map(([pt, it]) => `<p>${esc(T(pt, it))}</p>`).join("")}</div>
+        <p class="demais">${OUTRAS.map(([pt, it]) => esc(T(pt, it))).join(" · ")}</p>
+      </div>
     </div>`;
   }
   </script>
