@@ -34,6 +34,15 @@
     .ic-q { opacity:.55; }
     .ic-q::after { content:"?";font-size:.7rem;font-weight:700;color:var(--terracotta-hover);vertical-align:super;margin-left:-.1em; }
 
+    .menu-block--drinks { background:var(--bg-green);border-color:var(--line-green);padding-bottom:1.4rem; }
+    .drinks-grid { display:grid;grid-template-columns:1fr 1fr;gap:1.2rem 1.6rem;margin-top:1rem; }
+    @media(max-width:520px){ .drinks-grid{grid-template-columns:1fr;gap:1rem;} }
+    .drink { text-align:center; }
+    .drink__name { font-family:var(--font-display);font-size:1.3rem;color:var(--text-main);line-height:1.2; }
+    .drink__desc { font-size:.82rem;color:var(--text-muted);line-height:1.55;margin-top:.2rem; }
+    .drinks-outras { text-align:center;font-size:.84rem;color:var(--text-muted);line-height:1.8;margin-top:1.6rem;padding-top:1.1rem;border-top:1px solid var(--line-green); }
+    .drinks-outras span { display:block;font-size:.68rem;letter-spacing:.25em;text-transform:uppercase;color:var(--sage);margin-bottom:.3rem; }
+
     .menu-foot { text-align:center;font-size:.82rem;color:var(--text-muted);line-height:1.8;margin-top:1.8rem; }
   </style>
 </head>
@@ -77,8 +86,8 @@
   <div class="page-hero">
     <p class="page-hero__eyebrow reveal" data-it="Cosa si mangia e si beve">O que vai ter pra comer e beber</p>
     <h1 class="page-hero__title reveal" data-it-html="Il nostro<br><em>menù</em>">Nosso<br><em>cardápio</em></h1>
-    <p class="page-hero__sub reveal" data-it="Tutto il menù della festa. I simboli accanto a ogni piatto mostrano cosa contiene.">
-      Todo o cardápio da festa. Os símbolos ao lado de cada item mostram o que ele leva.
+    <p class="page-hero__sub reveal" data-it="Tutto il menù della festa. I simboli accanto a ogni piatto mostrano cosa contiene. Le bevande sono alla fine.">
+      Todo o cardápio da festa. Os símbolos ao lado de cada prato mostram o que ele leva. As bebidas estão no final.
     </p>
   </div>
 
@@ -95,6 +104,8 @@
       </div>
 
       <div id="menuLista"></div>
+
+      <div id="bebidasLista" style="margin-top:3rem"></div>
 
       <p class="menu-foot reveal" data-it="Il 🌱 vegano è una nostra stima. In caso di allergia, avvisa il cameriere. 💚">
         O 🌱 vegano é uma estimativa nossa. Em caso de alergia, avise o garçom. 💚
@@ -128,10 +139,6 @@
     // Símbolos: C carne · P peixe · M camarão · L leite/manteiga · V vegano · l = leite talvez
     const MENU = [
       { pt:["Welcome", "Para receber"], it:["Welcome", "Benvenuto"], itens:[
-        ["Água aromatizada de limão siciliano com hortelã", "Acqua aromatizzata al limone e menta", "V"],
-        ["Suco de maracujá com gengibre", "Succo di maracuja e zenzero", "V"],
-        ["Chá de flores e frutas do bosque", "Tè ai fiori e frutti di bosco", "V"],
-        ["Drink de recepção com Lillet", "Drink di benvenuto con Lillet", ""],
         ["Grissinis", "Grissini", "L"],
         ["Seleção de nuts", "Selezione di frutta secca", "V"]
       ]},
@@ -163,23 +170,28 @@
         ["Purê de banana da terra", "Purè di platano", "l"],
         ["Farofinha crocante", "Farofa croccante", "L"]
       ]},
-      { pt:["Bar", "Drinks da noite"], it:["Bar", "Drink della serata"], itens:[
-        ["Gin tônica", "Gin tonic", "V"],
-        ["Gin Basil", "Gin Basil", "V"],
-        ["Fitzgerald", "Fitzgerald", "V"],
-        ["Carajillo", "Carajillo", "V"],
-        ["Drink autoral de pepino", "Drink d'autore al cetriolo", ""],
-        ["Espumante Nero Brut", "Spumante Nero Brut", ""],
-        ["Cerveja long neck", "Birra", "V"],
-        ["Shot Busca Vida", "Shot Busca Vida", "l"],
-        ["Shot Quetzalli", "Shot Quetzalli", "l"],
-        ["Água com e sem gás · Coca-Cola normal e zero", "Acqua naturale e frizzante · Coca-Cola normale e zero", "V"]
-      ]},
-      { pt:["Madrugada & saída", "Para fechar a noite"], it:["Notte & uscita", "Per chiudere la serata"], itens:[
+      { pt:["Madrugada", "Para fechar a noite"], it:["Notte", "Per chiudere la serata"], itens:[
         ["Batata frita", "Patatine fritte", "V"],
-        ["Café", "Caffè", "V"],
         ["Petit four", "Petit four", "L"]
       ]}
+    ];
+
+    const DRINKS = [
+      ["Gin tônica", "Gin tonic", "Gin, água tônica e harmonizações", "Gin, acqua tonica e abbinamenti"],
+      ["Lillet Fresh", "Lillet Fresh", "", ""],
+      ["Gin Basel", "Gin Basel", "Gin, xarope de açúcar, suco de limão e folhas de manjericão", "Gin, sciroppo di zucchero, succo di limone e foglie di basilico"],
+      ["Gin, sal e pepino", "Gin, sale e cetriolo", "Gin, xarope de açúcar, suco de limão e folhas de manjericão", "Gin, sciroppo di zucchero, succo di limone e foglie di basilico"],
+      ["Fitzgerald", "Fitzgerald", "Gin, suco de limão, xarope de açúcar e bitter aromático", "Gin, succo di limone, sciroppo di zucchero e bitter aromatico"],
+      ["Carajillo", "Carajillo", "Licor 43 e espresso", "Liquore 43 ed espresso"]
+    ];
+    const OUTRAS = [
+      ["Espumante Nero Brut", "Spumante Nero Brut"], ["Cerveja long neck", "Birra"],
+      ["Shots Busca Vida e Quetzalli", "Shot Busca Vida e Quetzalli"],
+      ["Água aromatizada de limão siciliano com hortelã", "Acqua aromatizzata al limone e menta"],
+      ["Suco de maracujá com gengibre", "Succo di maracuja e zenzero"],
+      ["Chá de flores e frutas do bosque", "Tè ai fiori e frutti di bosco"],
+      ["Água com e sem gás", "Acqua naturale e frizzante"], ["Coca-Cola normal e zero", "Coca-Cola normale e zero"],
+      ["Café", "Caffè"]
     ];
 
     const ICON = { C:"🥩", P:"🐟", M:"🦐", L:"🧀", V:"🌱", l:'<i class="ic-q">🧀</i>' };
@@ -198,6 +210,17 @@
         </div>`).join("")}
       </div>`;
     }).join("");
+
+    document.getElementById("bebidasLista").innerHTML = `<div class="menu-block menu-block--drinks">
+      <div class="menu-block__head">
+        <p class="menu-block__eyebrow">${esc(T("Para brindar", "Per brindare"))}</p>
+        <h2 class="menu-block__title">${esc(T("Bebidas", "Da bere"))}</h2>
+      </div>
+      <div class="drinks-grid">${DRINKS.map(([pt, it, dpt, dit]) => `<div class="drink">
+        <p class="drink__name">${esc(T(pt, it))}</p>${dpt ? `<p class="drink__desc">${esc(T(dpt, dit))}</p>` : ""}
+      </div>`).join("")}</div>
+      <p class="drinks-outras"><span>${esc(T("E mais", "E poi"))}</span>${OUTRAS.map(([pt, it]) => esc(T(pt, it))).join(" · ")}</p>
+    </div>`;
   }
   </script>
 </body>
