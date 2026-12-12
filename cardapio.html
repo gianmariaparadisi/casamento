@@ -103,9 +103,9 @@
         <span>🥩 <span data-it="Carne">Carne</span></span>
         <span>🐟 <span data-it="Pesce">Peixe</span></span>
         <span>🦐 <span data-it="Gamberi">Camarão</span></span>
-        <span>🧀 <span data-it="Latte e derivati">Leite e derivados</span></span>
+        <span>🥛 <span data-it="Latticini">Laticínios</span></span>
         <span>🌱 <span data-it="Vegano">Vegano</span></span>
-        <span><i class="ic-q">🧀</i> <span data-it="Forse, chiedi al cameriere">Talvez, confirme com o garçom</span></span>
+        <span><i class="ic-q">🥛</i> <span data-it="Forse, chiedi al cameriere">Talvez, confirme com o garçom</span></span>
       </div>
 
       <div id="menuLista"></div>
@@ -193,7 +193,7 @@
       { pt:["Café final", "Para fechar a noite"], it:["Caffè finale", "Per chiudere la serata"], itens:[
         ["Café", "Caffè", "V"],
         ["Petit four", "Petit four", "L"],
-        ["Doce feito pelos noivos: caramelo de banana, gianduia de castanha de caju e ganache de chocolate", "Dolce fatto dagli sposi: caramello di banana, gianduia di anacardi e ganache al cioccolato", "l"]
+        ["Doce feito pelos noivos: caramelo de banana, gianduia de castanha de caju e ganache de chocolate", "Dolce fatto dagli sposi: caramello di banana, gianduia di anacardi e ganache al cioccolato", "L"]
       ]}
     ];
 
@@ -218,7 +218,7 @@
       ["Coca-Cola normal e zero", "Coca-Cola normale e zero"]
     ];
 
-    const ICON = { C:"🥩", P:"🐟", M:"🦐", L:"🧀", V:"🌱", l:'<i class="ic-q">🧀</i>' };
+    const ICON = { C:"🥩", P:"🐟", M:"🦐", L:"🥛", V:"🌱", l:'<i class="ic-q">🥛</i>' };
     const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
     document.getElementById("menuLista").innerHTML = MENU.map(b => {
