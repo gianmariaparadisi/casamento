@@ -31,6 +31,11 @@
     .menu-item:last-child { border-bottom:none; }
     .menu-item__name { font-size:.93rem;color:var(--text-main);line-height:1.45; }
     .menu-item__icons { flex-shrink:0;font-size:1.05rem;letter-spacing:.1em;white-space:nowrap; }
+    .menu-item__name { display:flex; align-items:center; gap:.75rem; }
+    .illu { width:46px; height:46px; object-fit:contain; flex-shrink:0; }
+    .drink__illu .illu { width:72px; height:72px; margin-bottom:.3rem; }
+    .destaque p { display:flex; align-items:center; justify-content:center; gap:.7rem; }
+    .destaque .illu { width:44px; height:44px; }
     .mi { height:1.55em; width:auto; vertical-align:middle; display:inline-block; }
     .menu-item__icons { display:inline-flex; gap:.35rem; align-items:center; }
     .ic-q { opacity:.55; }
@@ -211,6 +216,55 @@
       ["Coca-Cola normal e zero", "Coca-Cola normale e zero"]
     ];
 
+    const ILLU = {
+      "Lillet Fresh: Lillet, gin, sweet and sour e H2O Limonetto":"lillet",
+      "Água aromatizada de limão siciliano com hortelã":"agua-aromatizada",
+      "Suco de maracujá com gengibre":"suco-maracuja",
+      "Chá de flores e frutas do bosque":"cha",
+      "Seleção de grissinis e nuts":"grissinis-nuts",
+      "Carpaccio ao molho mostarda na cestinha phyllo":"carpaccio",
+      "Croqueta de pato com dip de laranja picante":"croqueta-pato",
+      "Croquetinho clássico com molho de pimenta":"croquetinho",
+      "Samosa de ossobuco com dip de curry":"samosa",
+      "Biju de tapioca com creme de parmesão gratinado":"biju-tapioca",
+      "Tartar de salmão com guacamole":"tartar-salmao",
+      "Burratas com tomatinhos confit e pesto de manjericão":"burrata",
+      "Homus":"homus",
+      "Babaganoush":"babaganoush",
+      "Coalhada seca":"coalhada",
+      "Jardim de legumes e torradas sírias":"legumes",
+      "Tagliata di manzo ao pesto de pistache":"tagliata",
+      "Ceviche de Saint Peter, salsa de manga e milho tostado":"ceviche",
+      "Bobó de camarão com acaçá e farofinha de dendê":"bobo",
+      "Escondidinho de carne seca com mandioquinha":"escondidinho",
+      "Charcutaria (Parma, copa, salames, lombo)":"charcutaria",
+      "Seleção de queijos com frutas frescas e secas":"queijos",
+      "Pães de fermentação natural, focaccias e crostini":"paes",
+      "Raviollini verde de burrata ao molho pesto de manjericão":"raviollini",
+      "Moqueca de pescada amarela":"moqueca",
+      "Purê de banana da terra":"pure-banana",
+      "Farofinha crocante":"farofa",
+      "Batata frita":"batata-frita",
+      "Sorvete de pistache e de chocolate":"sorvete",
+      "Bem-casado":"bem-casado",
+      "Pirâmide de Baileys":"piramide-baileys",
+      "Pão de mel":"pao-de-mel",
+      "Éclair de pistache":"eclair-pistache",
+      "Éclair tradicional de chocolate":"eclair-chocolate",
+      "Bombom de crème brûlée":"bombom-creme-brulee",
+      "Tortinha de Nutella":"tortinha-nutella",
+      "Trufa de limão":"trufa-limao",
+      "Torre de macarons de caramelo e limão siciliano":"macarons",
+      "Café":"cafe",
+      "Petit four":"petit-four",
+      "Doce feito pelos noivos: caramelo de banana, gianduia de castanha de caju e ganache de chocolate":"doce-noivos",
+      "Gin tônica":"gin-tonica", "Gin Basel":"gin-basel", "Gin, sal e pepino":"gin-sal-pepino",
+      "Fitzgerald":"fitzgerald", "Carajillo":"carajillo",
+      "Espumante Nero Brut":"espumante", "Cerveja long neck":"cerveja",
+      "Shots Busca Vida, Quetzalli e Don Cream":"shots"
+    };
+    const ILLU_OK = new Set([]);
+    const illu = pt => ILLU_OK.has(ILLU[pt]) ? `<img class="illu" src="assets/img/cardapio/${ILLU[pt]}.png" alt="" loading="lazy">` : "";
     const IMG = (n, a) => `<img class="mi" src="assets/img/menu-${n}.png" alt="${a}" title="${a}">`;
     const ICON = { C:IMG("carne","Carne"), P:IMG("peixe","Peixe"), M:IMG("camarao","Camarão"), L:IMG("laticinios","Laticínios"), V:IMG("vegano","Vegano"), l:IMG("laticinios","Laticínios") };
     const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -223,7 +277,7 @@
           <h2 class="menu-block__title">${esc(titulo)}</h2>
         </div>
         ${b.itens.map(([pt, it, cod]) => `<div class="menu-item">
-          <span class="menu-item__name">${esc(T(pt, it))}</span>
+          <span class="menu-item__name">${illu(pt)}<span>${esc(T(pt, it))}</span></span>
           <span class="menu-item__icons">${[...cod].map(c => ICON[c]).join("")}</span>
         </div>`).join("")}
       </div>`;
@@ -235,11 +289,11 @@
         <h2 class="menu-block__title">${esc(T("Bar", "Bar"))}</h2>
       </div>
       <div class="drinks-grid">${DRINKS.map(([pt, it, dpt, dit]) => `<div class="drink">
-        <p class="drink__name">${esc(T(pt, it))}</p>${dpt ? `<p class="drink__desc">${esc(T(dpt, dit))}</p>` : ""}
+        ${illu(pt) ? `<div class="drink__illu">${illu(pt)}</div>` : ""}<p class="drink__name">${esc(T(pt, it))}</p>${dpt ? `<p class="drink__desc">${esc(T(dpt, dit))}</p>` : ""}
       </div>`).join("")}</div>
       <div class="drinks-outras">
         <p class="drinks-outras__title">${esc(T("Outras bebidas", "Altre bevande"))}</p>
-        <div class="destaque">${DESTAQUE.map(([pt, it]) => `<p>${esc(T(pt, it))}</p>`).join("")}</div>
+        <div class="destaque">${DESTAQUE.map(([pt, it]) => `<p>${illu(pt)}<span>${esc(T(pt, it))}</span></p>`).join("")}</div>
         <p class="demais">${OUTRAS.map(([pt, it]) => esc(T(pt, it))).join(" · ")}</p>
       </div>
     </div>`;
