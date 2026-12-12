@@ -263,7 +263,7 @@
       "Espumante Nero Brut":"espumante", "Cerveja long neck":"cerveja",
       "Shots Busca Vida, Quetzalli e Don Cream":"shots"
     };
-    const ILLU_OK = new Set([]);
+    const ILLU_OK = new Set(["agua-aromatizada", "batata-frita", "cha", "grissinis-nuts", "lillet", "suco-maracuja"]);
     const illu = pt => ILLU_OK.has(ILLU[pt]) ? `<img class="illu" src="assets/img/cardapio/${ILLU[pt]}.png" alt="" loading="lazy">` : "";
     const IMG = (n, a) => `<img class="mi" src="assets/img/menu-${n}.png" alt="${a}" title="${a}">`;
     const ICON = { C:IMG("carne","Carne"), P:IMG("peixe","Peixe"), M:IMG("camarao","Camarão"), L:IMG("laticinios","Laticínios"), V:IMG("vegano","Vegano"), l:IMG("laticinios","Laticínios") };
