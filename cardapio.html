@@ -31,7 +31,8 @@
     .menu-item:last-child { border-bottom:none; }
     .menu-item__name { font-size:.93rem;color:var(--text-main);line-height:1.45; }
     .menu-item__icons { flex-shrink:0;font-size:1.05rem;letter-spacing:.1em;white-space:nowrap; }
-    .menu-item__icons, .menu-legend > span { filter:drop-shadow(0 0 .6px rgba(60,50,40,.55)); }
+    .mi { height:1.55em; width:auto; vertical-align:middle; display:inline-block; }
+    .menu-item__icons { display:inline-flex; gap:.35rem; align-items:center; }
     .ic-q { opacity:.55; }
     .ic-q::after { content:"?";font-size:.7rem;font-weight:700;color:var(--terracotta-hover);vertical-align:super;margin-left:-.1em; }
 
@@ -98,11 +99,11 @@
     <div class="container container--narrow">
 
       <div class="menu-legend reveal">
-        <span>🥩 <span data-it="Carne">Carne</span></span>
-        <span>🐟 <span data-it="Pesce">Peixe</span></span>
-        <span>🦐 <span data-it="Gamberi">Camarão</span></span>
-        <span>🥛 <span data-it="Latticini">Laticínios</span></span>
-        <span>🌱 <span data-it="Vegano">Vegano</span></span>
+        <span><img class="mi" src="assets/img/menu-carne.png" alt="Carne"> <span data-it="Carne">Carne</span></span>
+        <span><img class="mi" src="assets/img/menu-peixe.png" alt="Peixe"> <span data-it="Pesce">Peixe</span></span>
+        <span><img class="mi" src="assets/img/menu-camarao.png" alt="Camarão"> <span data-it="Gamberi">Camarão</span></span>
+        <span><img class="mi" src="assets/img/menu-laticinios.png" alt="Laticínios"> <span data-it="Latticini">Laticínios</span></span>
+        <span><img class="mi" src="assets/img/menu-vegano.png" alt="Vegano"> <span data-it="Vegano">Vegano</span></span>
       </div>
 
       <div id="menuLista"></div>
@@ -210,7 +211,8 @@
       ["Coca-Cola normal e zero", "Coca-Cola normale e zero"]
     ];
 
-    const ICON = { C:"🥩", P:"🐟", M:"🦐", L:"🥛", V:"🌱", l:'<i class="ic-q">🥛</i>' };
+    const IMG = (n, a) => `<img class="mi" src="assets/img/menu-${n}.png" alt="${a}" title="${a}">`;
+    const ICON = { C:IMG("carne","Carne"), P:IMG("peixe","Peixe"), M:IMG("camarao","Camarão"), L:IMG("laticinios","Laticínios"), V:IMG("vegano","Vegano"), l:IMG("laticinios","Laticínios") };
     const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
     document.getElementById("menuLista").innerHTML = MENU.map(b => {
