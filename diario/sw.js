@@ -1,6 +1,6 @@
 // Funciona offline: guarda os arquivos do app e atualiza em segundo plano.
-const CACHE = 'diario-v5';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'foods.js', 'plano-nutri.js', 'medidas.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png'];
+const CACHE = 'diario-v6';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'foods.js', 'taco.js', 'plano-nutri.js', 'medidas.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

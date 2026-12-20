@@ -81,6 +81,11 @@ for (const f of window.BASE_FOODS) {
   const id = 'b:' + slug(f.n);
   BASE[id] = {id, n: f.n, k: f.k, p: f.p, c: f.c, g: f.g, u: f.u || null, un: f.un || '', base: true};
 }
+// TACO completa: entra na busca sem sobrescrever os alimentos do plano
+for (const [n, grp, k, p, c, g] of (window.TACO_FOODS || [])) {
+  const id = 'b:' + slug(n);
+  if (!BASE[id]) BASE[id] = {id, n, k, p, c, g, u: null, un: '', base: true, taco: true, grp};
+}
 const food = id => (S.foods[id] && !S.foods[id].del ? S.foods[id] : null) || BASE[id] || null;
 const allFoods = () => {
   const out = {...BASE};
@@ -493,7 +498,7 @@ function pickFood(title, onPick, opts = {}) {
     else {
       const words = t.split(/\s+/);
       list = allFoods().filter(f => words.every(w => norm(f.n).includes(w)))
-        .sort((a, b) => norm(a.n).indexOf(words[0]) - norm(b.n).indexOf(words[0]));
+        .sort((a, b) => (norm(a.n).indexOf(words[0]) - norm(b.n).indexOf(words[0])) || (a.taco ? 1 : 0) - (b.taco ? 1 : 0) || a.n.length - b.n.length);
     }
     $('#food-results').innerHTML = (!t && recentFoods().length ? '<li class="muted small" style="cursor:default">Recentes</li>' : '') +
       (list.length ? list.slice(0, 60).map(f => `<li data-action="pick-food" data-id="${esc(f.id)}"><span class="nm">${esc(f.n)}${f.base ? '' : '<span class="tag">meu</span>'}</span><span class="mac">${fmt0(f.k)} kcal · P ${fmt1(f.p)} /100 g</span></li>`).join('')
@@ -1122,7 +1127,7 @@ function renderFoods() {
   view.innerHTML = `<section class="card"><h2>Alimentos <span class="sub">valores por 100 g</span></h2>
     <div class="row"><input class="input" id="foods-q" placeholder="Buscar…" value="${esc(foodFilter)}"><button class="btn primary" data-action="new-food">+ Novo</button></div>
     <ul class="search-list" id="foods-list" style="max-height:none"></ul>
-    <div class="small muted" style="margin-top:10px">A base vem da Tabela TACO (com alguns itens da USDA). Toque num alimento para corrigir os valores ou cadastre os seus, como produtos de marca.</div></section>`;
+    <div class="small muted" style="margin-top:10px">Base: TACO completa (Tabela Brasileira de Composição de Alimentos, 4ª ed., NEPA/UNICAMP, 2011, ${(window.TACO_FOODS || []).length} alimentos) mais os alimentos do plano. Toque num alimento para corrigir os valores ou cadastre os seus, como produtos de marca.</div></section>`;
   const draw = () => {
     const t = norm(foodFilter.trim());
     const list = allFoods().filter(f => !t || t.split(/\s+/).every(w => norm(f.n).includes(w)));
