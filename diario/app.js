@@ -69,9 +69,13 @@ function defaultState() {
   };
 }
 let S;
+// primeira vez neste aparelho: pergunta de quem é o diário antes de carregar o plano e as medidas do Gian
+const FIRST_RUN = !localStorage.getItem(STORE_KEY);
 try { S = JSON.parse(localStorage.getItem(STORE_KEY)) || defaultState(); } catch { S = defaultState(); }
 S = Object.assign(defaultState(), S);
 S.settings = Object.assign(defaultState().settings, S.settings);
+if (!FIRST_RUN && !S.settings.owner && (S.presetV || Object.keys(S.days).length)) S.settings.owner = 'gian';
+const isGian = () => S.settings.owner === 'gian';
 
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
@@ -117,7 +121,7 @@ function applyNutriPlan(force) {
   save();
   return true;
 }
-applyNutriPlan(false);
+if (isGian()) applyNutriPlan(false);
 
 // medidas existentes (medidas.js): avaliação do nutricionista e série própria (JP7)
 function seedMeasures() {
@@ -143,7 +147,7 @@ function seedMeasures() {
   }
   if (changed) save();
 }
-seedMeasures();
+if (isGian()) seedMeasures();
 
 const blankDay = () => ({meals: {}, cardio: [], u: 0});
 const getDay = date => S.days[date] || blankDay();
@@ -166,14 +170,45 @@ const mealTotal = (day, mid) => addM((day.meals[mid] || []).reduce((t, e) => add
 const dayTotal = day => Object.values(day.free || {}).reduce((t, f) => addM(t, freeM(f)), Object.values(day.meals || {}).flat().reduce((t, e) => addM(t, entryMacros(e)), ZERO));
 const dayHasFood = day => Object.values(day.meals || {}).some(a => a.length) || Object.keys(day.free || {}).length > 0;
 
+// balanças: cada uma tem seu campo no dia (nutri = wN, a primeira minha = w, as outras = w_<id>).
+// Peso só se compara dentro da mesma balança.
+const MAX_SCALES = 4;
+const SCALE_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'];
+function scales() {
+  if (!S.settings.scales) S.settings.scales = [{id: 'nutri', n: 'Nutricionista', f: 'wN'}, {id: 'eu', n: 'Minha balança', f: 'w'}];
+  return S.settings.scales;
+}
+const myScales = () => scales().filter(x => x.id !== 'nutri');
+const scaleColor = sc => SCALE_COLORS[scales().indexOf(sc)] || 'var(--muted)';
+const dayWeight = x => { if (!x) return null; for (const sc of scales()) if (x[sc.f] != null) return {w: x[sc.f], sc}; return null; };
 // peso mais recente até a data; no mesmo dia, o do nutricionista vale mais
 function weightFor(date) {
-  const ds = Object.keys(S.days).filter(d => S.days[d].w || S.days[d].wN).sort();
+  const ds = Object.keys(S.days).filter(d => dayWeight(S.days[d])).sort();
   if (!ds.length) return null;
   let best = null;
   for (const d of ds) { if (d <= date) best = d; }
-  const d = best || ds[0];
-  return {w: S.days[d].wN || S.days[d].w, date: d, src: S.days[d].wN ? 'nutri' : 'eu'};
+  const d = best || ds[0], dw = dayWeight(S.days[d]);
+  return {w: dw.w, date: d, src: dw.sc.id === 'nutri' ? 'nutri' : 'eu', scale: dw.sc.n};
+}
+// diferença média entre balanças, com medidas da mesma pessoa em até 3 dias de distância
+function scaleOffsets() {
+  const out = [], sc = scales();
+  const pts = s => Object.keys(S.days).filter(d => S.days[d][s.f] != null).sort().map(d => ({d, v: S.days[d][s.f]}));
+  for (let i = 0; i < sc.length; i++) for (let j = i + 1; j < sc.length; j++) {
+    const A = pts(sc[i]), B = pts(sc[j]), diffs = [];
+    for (const b of B) {
+      let best = null;
+      for (const a of A) { const g = Math.abs((parseISO(a.d) - parseISO(b.d)) / 864e5); if (g <= 3 && (!best || g < best.g)) best = {g, a}; }
+      if (best) diffs.push(b.v - best.a.v);
+    }
+    if (diffs.length) out.push({a: sc[i], b: sc[j], n: diffs.length, avg: diffs.reduce((x, y) => x + y, 0) / diffs.length});
+  }
+  return out;
+}
+function offsetsHtml() {
+  const o = scaleOffsets();
+  if (!o.length) return myScales().length + 1 > 1 ? '<div class="small muted" style="margin-top:6px">Quando houver pesagens em balanças diferentes com até 3 dias de distância, aparece aqui quanto uma marca a mais que a outra.</div>' : '';
+  return `<div class="small muted" style="margin-top:6px">${o.map(x => `A balança “${esc(x.b.n)}” marca em média <b>${x.avg >= 0 ? '+' : '−'}${fmt1(Math.abs(x.avg))} kg</b> a mais que a balança “${esc(x.a.n)}” (${x.n} ${x.n === 1 ? 'par' : 'pares'} de pesagens)`).join('<br>')}</div>`;
 }
 // meta de proteína = proteína do plano do nutricionista
 const proteinGoal = () => { const p = S.settings.meals.reduce((t, m) => t + planMealTotal(m.id).p, 0); return p ? {goal: p} : null; };
@@ -228,7 +263,19 @@ function setDate(d) {
   cur.date = d;
   render();
 }
+function renderWelcome() {
+  document.body.classList.add('welcome');
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Bem-vindo</div><h1>De quem é este diário?</h1></div>
+  <section class="card">
+    <button class="btn primary wide" data-action="owner" data-v="gian">Sou o Gian</button>
+    <div class="small muted" style="margin:6px 0 16px">Carrega o plano do nutricionista dele e as medidas já registradas.</div>
+    <button class="btn wide" data-action="owner" data-v="outro">Sou outra pessoa</button>
+    <div class="small muted" style="margin-top:6px">Começa em branco. Você monta seu plano em Dieta › Plano, cria suas balanças e ajusta o treino em Ajustes. Os dados ficam só neste aparelho.</div>
+  </section>`;
+}
 function render() {
+  if (!S.settings.owner) return renderWelcome();
+  document.body.classList.remove('welcome');
   const A = AREAS[cur.area];
   if (cur.area === 'hoje') cur.date = todayISO();
   $('#tabs').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button data-area="${k}" class="${k === cur.area ? 'active' : ''}"><span class="ti">${a.icon}</span>${a.label}</button>`).join('');
@@ -246,7 +293,7 @@ function render() {
 }
 
 const hasDiet = d => !!d && dayHasFood(d);
-const hasBody = d => !!d && (d.w != null || d.wN != null || d.bfN != null || d.bfS != null);
+const hasBody = d => !!d && (!!dayWeight(d) || d.bfN != null || d.bfS != null);
 const hasTraining = d => !!d && (d.gym === true || (d.cardio || []).length > 0);
 
 /* ---------- calendário ---------- */
@@ -456,11 +503,12 @@ function renderDay() {
 
   // Corpo
   if (showC) html += `<section class="card">
-    <h2>Minha medição <span class="sub">minha balança e minhas dobras</span></h2>
+    <h2>Minha medição <span class="sub">minhas balanças e minhas dobras</span></h2>
     <div class="grid2">
-      <div class="field"><label for="f-w">Peso (kg)</label><input class="input" id="f-w" inputmode="decimal" data-field="w" value="${dec(day.w)}" placeholder="—"></div>
+      ${myScales().map(sc => `<div class="field"><label for="f-${sc.f}">Peso · ${esc(sc.n)} (kg)</label><input class="input" id="f-${sc.f}" inputmode="decimal" data-field="${sc.f}" value="${dec(day[sc.f])}" placeholder="—"></div>`).join('')}
       <div class="field"><label for="f-fs">% gordura</label><input class="input" id="f-fs" inputmode="decimal" data-field="bfS" value="${dec(day.bfS)}" placeholder="—"></div>
-    </div></section>
+    </div>
+    <div class="small muted" style="margin-top:8px">Balanças diferentes têm erros diferentes, então cada uma tem sua linha na evolução. Dá para renomear ou criar balanças em Ajustes.</div></section>
   <section class="card">
     <h2>Nutricionista <span class="sub">balança e avaliação dele</span></h2>
     <div class="grid2">
@@ -890,7 +938,7 @@ function trainingCalendar(weeks = 8) {
 const mealTime = m => { const x = m.name.match(/(\d{1,2}):(\d{2})/); return x ? +x[1] * 60 + +x[2] : null; };
 const freeCount = (from, to) => Object.keys(S.days).filter(d => d >= from && d <= to).reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0);
 const planDayTotal = () => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id)), ZERO);
-const lastSelfWeigh = () => Object.keys(S.days).filter(d => S.days[d].w != null && d <= todayISO()).sort().pop() || null;
+const lastSelfWeigh = (f) => Object.keys(S.days).filter(d => (f ? S.days[d][f] != null : myScales().some(sc => S.days[d][sc.f] != null)) && d <= todayISO()).sort().pop() || null;
 
 // barras de kcal por dia, com linha da média e do plano
 function kcalBars(n) {
@@ -930,10 +978,7 @@ function kcalBars(n) {
 }
 
 function weightChart(id, start, empty) {
-  return lineChart(id, [
-    {name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('wN', start)},
-    {name: 'Eu', color: 'var(--series-2)', pts: seriesOf('w', start)},
-  ], {unit: '', label: 'Peso ao longo do tempo', empty});
+  return lineChart(id, scales().map(sc => ({name: sc.n, color: scaleColor(sc), pts: seriesOf(sc.f, start)})), {unit: '', label: 'Peso ao longo do tempo', empty}) + offsetsHtml();
 }
 
 /* ---------- compensar o que faltou ---------- */
@@ -1185,6 +1230,8 @@ function renderHome() {
   if (!dayHasFood(y) && Object.keys(S.days).some(d => d < t && dayHasFood(S.days[d]))) remind.push(['soft', 'Ontem ficou sem registro de dieta', 'goto-day', addDays(t, -1), '', 'Abrir']);
   // pesagem
   const lw = lastSelfWeigh();
+  const hs = myScales().find(x => x.id === localStorage.getItem('diario-scale')) || myScales()[0];
+  const lws = lastSelfWeigh(hs.f);
   const lwDays = lw ? daysBetween(lw, t) : null;
   if (lw == null || lwDays >= 7) remind.push(['soft', lw ? `Sua última pesagem foi há ${lwDays} dias` : 'Você ainda não registrou seu peso']);
   // refeições livres da semana
@@ -1270,9 +1317,10 @@ function renderHome() {
   </section>
 
   <section class="card">
-    <h2>Peso <span class="sub">minha balança · 1x por semana</span></h2>
-    <div class="row"><input class="input" id="h-w" inputmode="decimal" data-field="w" value="${dec(day.w)}" placeholder="kg" style="max-width:120px">
-    <div class="small muted">${lw && lw !== t ? `Última: ${dec(S.days[lw].w)} kg em ${shortDate(lw)}` : ''}</div></div>
+    <h2>Peso <span class="sub">1x por semana</span></h2>
+    ${myScales().length > 1 ? `<div class="seg" style="margin-bottom:8px">${myScales().map(sc => `<button class="${sc === hs ? 'on' : ''}" data-action="home-scale" data-id="${sc.id}">${esc(sc.n)}</button>`).join('')}</div>` : ''}
+    <div class="row"><input class="input" id="h-w" inputmode="decimal" data-field="${hs.f}" value="${dec(day[hs.f])}" placeholder="kg" style="max-width:120px">
+    <div class="small muted">${lws && lws !== t ? `Última nesta balança: ${dec(S.days[lws][hs.f])} kg em ${shortDate(lws)}` : ''}</div></div>
   </section>
 
   ${pendingFreeCard()}
@@ -1333,8 +1381,8 @@ function monthStats(ym) {
   const food = ds.filter(d => dayHasFood(S.days[d]));
   const avg = f => food.length ? food.reduce((s, d) => s + dayTotal(S.days[d])[f], 0) / food.length : null;
   const hit = food.filter(d => { const pg = proteinGoal(d); return pg && dayTotal(S.days[d]).p >= pg.goal; }).length;
-  const ws = ds.filter(d => S.days[d].w != null || S.days[d].wN != null).sort();
-  const wOf = d => S.days[d].wN ?? S.days[d].w;
+  const ws = ds.filter(d => dayWeight(S.days[d])).sort();
+  const wOf = d => dayWeight(S.days[d]).w;
   return {food: food.length, k: avg('k'), p: avg('p'), hit, gym: ds.filter(d => S.days[d].gym).length,
     cm: ds.reduce((s, d) => s + (S.days[d].cardio || []).reduce((a, c) => a + c.min, 0), 0),
     free: ds.reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0),
@@ -1489,13 +1537,13 @@ function historyTable(start) {
   const test = A === 'alim' ? hasDiet : A === 'treino' ? hasTraining : hasBody;
   const rows = Object.keys(S.days).filter(d => d >= start && d <= todayISO() && test(S.days[d])).sort().reverse().slice(0, 120);
   if (!rows.length) return '<div class="empty">Nada registrado nesse período.</div>';
-  const head = A === 'alim' ? '<th>kcal</th><th>Prot.</th><th>% meta</th><th>Livre</th>' : A === 'treino' ? '<th>Musc.</th><th>Aeróbico</th>' : '<th>Peso eu</th><th>Peso nutri</th><th>%G eu</th><th>%G nutri</th>';
+  const head = A === 'alim' ? '<th>kcal</th><th>Prot.</th><th>% meta</th><th>Livre</th>' : A === 'treino' ? '<th>Musc.</th><th>Aeróbico</th>' : scales().map(sc => `<th>${esc(sc.n)}</th>`).join('') + '<th>%G eu</th><th>%G nutri</th>';
   return `<div class="hist-wrap"><table class="hist"><thead><tr><th>Dia</th>${head}</tr></thead><tbody>${rows.map(d => {
     const x = S.days[d];
     let cells;
     if (A === 'alim') { const tot = dayTotal(x), pg = proteinGoal(d); cells = `<td>${fmt0(tot.k)}</td><td>${fmt0(tot.p)}</td><td>${pg ? r0(tot.p / pg.goal * 100) + '%' : '—'}</td><td>${Object.keys(x.free || {}).length ? '✓' : ''}</td>`; }
     else if (A === 'treino') { const cm = (x.cardio || []).reduce((s, c) => s + c.min, 0); cells = `<td>${x.gym ? (x.gymT ? esc(x.gymT) : '✓') : x.gym === false ? '–' : ''}</td><td>${cm ? cm + ' min' : ''}</td>`; }
-    else cells = ['w', 'wN', 'bfS', 'bfN'].map(f => `<td>${x[f] != null ? fmt1(x[f]) : ''}</td>`).join('');
+    else cells = [...scales().map(sc => sc.f), 'bfS', 'bfN'].map(f => `<td>${x[f] != null ? fmt1(x[f]) : ''}</td>`).join('');
     return `<tr class="click" data-action="goto-day" data-d="${d}"><td>${WEEKDAYS[parseISO(d).getDay()]} ${shortDate(d)}${d.slice(0, 4) !== t0y ? '/' + d.slice(2, 4) : ''}</td>${cells}</tr>`;
   }).join('')}</tbody></table></div>`;
 }
@@ -1572,12 +1620,17 @@ function renderSettings() {
     <div class="field"><label for="s-water">Água por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || 3000}"></div>
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
     <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div></section>
-  <section class="card"><h2>Plano do nutricionista</h2>
+  ${isGian() ? '' : '<!--'}<section class="card"><h2>Plano do nutricionista</h2>
     <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
-    <button class="btn" data-action="reload-plan">Recarregar plano</button></section>
+    <button class="btn" data-action="reload-plan">Recarregar plano</button></section>${isGian() ? '' : '-->'}
   <section class="card"><h2>Refeições</h2>
     ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
     <button class="linkish" data-action="add-meal">+ Refeição</button></section>
+  <div class="section-title">Corpo</div>
+  <section class="card"><h2>Balanças</h2>
+    <div class="small muted" style="margin-bottom:8px">O peso de cada balança fica separado, porque cada uma tem seu erro.</div>
+    ${scales().map(sc => `<div class="row" style="margin-bottom:6px"><i class="dot" style="background:${scaleColor(sc)}"></i><input class="input" data-scale-name="${sc.id}" value="${esc(sc.n)}">${sc.id === 'nutri' || sc.id === 'eu' ? '<span style="width:32px"></span>' : `<button class="x-btn" data-action="del-scale" data-id="${sc.id}" aria-label="Remover balança">×</button>`}</div>`).join('')}
+    ${scales().length < MAX_SCALES ? '<button class="linkish" data-action="add-scale">+ Balança</button>' : ''}</section>
   <div class="section-title">Treino</div>
   <section class="card"><h2>Aeróbico</h2><div class="grid2">
     <div class="field"><label for="s-cmin">Minutos por dia</label><input class="input" id="s-cmin" inputmode="numeric" value="${st.cardioMin || 30}"></div>
@@ -1702,6 +1755,24 @@ document.addEventListener('click', ev => {
       });
       render(); toast('Ajuste aplicado', undoComp);
       break;
+    }
+    case 'owner': {
+      S.settings.owner = el.dataset.v; S.settings.u = now();
+      if (el.dataset.v === 'gian') { applyNutriPlan(true); seedMeasures(); }
+      else { S.settings.split = {1: '', 2: '', 3: '', 4: '', 5: '', 6: '', 0: ''}; S.settings.deloads = []; S.settings.scales = [{id: 'nutri', n: 'Nutricionista', f: 'wN'}, {id: 'eu', n: 'Minha balança', f: 'w'}]; }
+      save(); render();
+      if (el.dataset.v !== 'gian') toast('Comece montando seu plano em Dieta › Plano');
+      break;
+    }
+    case 'home-scale': localStorage.setItem('diario-scale', el.dataset.id); render(); break;
+    case 'add-scale': {
+      const id = 's' + uid().slice(0, 6);
+      scales().push({id, n: `Balança ${scales().length}`, f: 'w_' + id}); S.settings.u = now(); save(); render(); break;
+    }
+    case 'del-scale': {
+      const sc = scales().find(x => x.id === el.dataset.id); if (!sc) break;
+      if (Object.values(S.days).some(d => d[sc.f] != null)) { toast('Essa balança já tem pesagens. Renomeie em vez de remover.'); break; }
+      S.settings.scales = scales().filter(x => x !== sc); S.settings.u = now(); save(); render(); break;
     }
     case 'comp-more': compMore = !compMore; render(); break;
     case 'comp-split': compSplit = el.dataset.v === '1'; render(); break;
@@ -1947,10 +2018,11 @@ document.addEventListener('change', ev => {
     if (f === 'gymT') { editDay(cur.date, d => { d.gymT = t.value; }); return; }
     const v = num(t.value);
     editDay(cur.date, d => { if (v == null) delete d[f]; else d[f] = v; });
-    if (f === 'w' || f === 'wN') render();
+    if (scales().some(sc => sc.f === f)) render();
     toast(v == null ? 'Removido' : 'Salvo');
     return;
   }
+  if (t.dataset.scaleName) { const sc = scales().find(x => x.id === t.dataset.scaleName), v = t.value.trim(); if (sc && v) { sc.n = v; S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 'import-file' && t.files[0]) { t.files[0].text().then(importData); return; }
   if (t.id === 's-cmin' || t.id === 's-cdays') { const v = num(t.value); if (v) { S.settings[t.id === 's-cmin' ? 'cardioMin' : 'cardioDays'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 's-water' || t.id === 's-free') { const v = num(t.value); if (v) { S.settings[t.id === 's-water' ? 'water' : 'freeMax'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
