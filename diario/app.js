@@ -378,7 +378,7 @@ function renderDay() {
     }
     const cs = compState(date);
     if (cs && cs.next.id === m.id) html += compHtml(date);
-    if (pt.k && items.length) html += `<div class="mc-macros">P ${fmt1(mt.p)}/${fmt1(pt.p)} · C ${fmt1(mt.c)}/${fmt1(pt.c)} · G ${fmt1(mt.g)}/${fmt1(pt.g)} g</div>`;
+    if (pt.k && items.length) html += `<div class="mc-macros">P ${fmt0(mt.p)}/${fmt0(pt.p)} · C ${fmt0(mt.c)}/${fmt0(pt.c)} · G ${fmt0(mt.g)}/${fmt0(pt.g)} g</div>`;
     const rows = [];
     for (const it of planItems) { const e = items.find(x => x.pl === it.id); rows.push(e ? {e, it} : {it}); }
     for (const e of items) if (!planItems.some(it => it.id === e.pl)) rows.push({e});
@@ -473,6 +473,7 @@ function cardioTypes() {
 
 /* ---------- seletor de alimento (folha) ---------- */
 function openSheet(html) {
+  $('#sheet-body').classList.remove('all');
   $('#toast').classList.remove('show');
   $('#sheet-body').innerHTML = html;
   $('#sheet').hidden = false;
@@ -495,10 +496,39 @@ function recentFoods() {
   return seen.slice(0, 12).map(food);
 }
 
+// quanto falta numa refeição (plano − comido, mais o que faltou antes, se for a refeição atual)
+const FILL = {
+  c: ['Arroz integral cozido', 'Batata doce cozida', 'Goma de tapioca', 'Banana prata', 'Pão francês', 'Mandioca cozida'],
+  p: ['Peito de frango grelhado', 'Filé de tilápia cozido', 'Whey protein concentrado', 'Proteína texturizada de soja (seca)', 'Atum em conserva (água)', 'Patinho grelhado'],
+  g: ['Azeite de oliva', 'Pasta de amendoim integral', 'Castanha de caju', 'Abacate'],
+};
+const MAC_NAME = {p: 'proteína', c: 'carbo', g: 'gordura'};
+function mealGap(date, mid) {
+  const pt = planMealTotal(mid);
+  if (!pt.k) return null;
+  const mt = mealTotal(getDay(date), mid);
+  const gap = {k: pt.k - mt.k, p: pt.p - mt.p, c: pt.c - mt.c, g: pt.g - mt.g};
+  const cs = compState(date);
+  if (cs && cs.next.id === mid) for (const k of ['k', 'p', 'c', 'g']) gap[k] += Math.max(0, cs.def[k]);
+  for (const k of ['k', 'p', 'c', 'g']) gap[k] = Math.max(0, gap[k]);
+  const e = {p: gap.p * 4, c: gap.c * 4, g: gap.g * 9};
+  gap.main = Object.keys(e).sort((a, b) => e[b] - e[a])[0];
+  const items = getDay(date).meals[mid] || [];
+  gap.pend = (S.plan.meals[mid] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !items.some(x => x.pl === it.id)).length;
+  if (gap[gap.main] < 3) return null;
+  return gap;
+}
+const fillQ = (f, gap) => f && f[gap.main] > 2 ? Math.min(round5(gap[gap.main] / f[gap.main] * 100), 400) : null;
+
 // abre a busca; onPick(foodId, gramas) é chamado ao confirmar
 function pickFood(title, onPick, opts = {}) {
-  sheetCtx = {onPick, ref: opts.ref || null};
-  openSheet(`<h2>${esc(title)}</h2>
+  sheetCtx = {onPick, ref: opts.ref || null, gap: opts.gap || null};
+  const gap = opts.gap;
+  const gapHtml = gap ? `<div class="gap"><div class="small">Falta nesta refeição: ${['p', 'c', 'g'].filter(k => gap[k] >= 1).map(k => `<b>${fmt0(gap[k])} g ${MAC_NAME[k]}</b>`).join(' · ')}</div>
+    ${gap.pend ? `<div class="small muted" style="margin-top:4px">Conta como se os ${gap.pend} itens do plano não marcados não fossem comidos.</div>` : ''}
+    <div class="small muted" style="margin:6px 0 4px">Para fechar a ${MAC_NAME[gap.main]}, toque para adicionar:</div>
+    <div class="gap-chips">${FILL[gap.main].map(n => food('b:' + slug(n))).filter(Boolean).map(f => { const q = fillQ(f, gap); return q ? `<button class="chip" data-action="gap-add" data-id="${esc(f.id)}" data-q="${q}">${esc(f.n.replace(/ cozid[oa]| grelhad[oa]| concentrado| \(seca\)| \(água\)| integral$/g, ''))} <b>${q} g</b></button>` : ''; }).join('')}</div></div>` : '';
+  openSheet(`<h2>${esc(title)}</h2>${gapHtml}
     <input class="input" id="food-q" placeholder="Buscar alimento… (ex.: frango, arroz)" autocomplete="off">
     <ul class="search-list" id="food-results"></ul>
     <div class="row" style="margin-top:10px"><button class="linkish" data-action="new-food-inline">+ Criar alimento novo</button></div>`);
@@ -513,7 +543,7 @@ function pickFood(title, onPick, opts = {}) {
         .sort((a, b) => (norm(a.n).indexOf(words[0]) - norm(b.n).indexOf(words[0])) || (a.taco ? 1 : 0) - (b.taco ? 1 : 0) || a.n.length - b.n.length);
     }
     $('#food-results').innerHTML = (!t && recentFoods().length ? '<li class="muted small" style="cursor:default">Recentes</li>' : '') +
-      (list.length ? list.slice(0, 60).map(f => `<li data-action="pick-food" data-id="${esc(f.id)}"><span class="nm">${esc(f.n)}${f.base ? '' : '<span class="tag">meu</span>'}</span><span class="mac">${fmt0(f.k)} kcal · P ${fmt1(f.p)} /100 g</span></li>`).join('')
+      (list.length ? list.slice(0, 60).map(f => `<li data-action="pick-food" data-id="${esc(f.id)}"><span class="nm">${esc(f.n)}${f.base ? '' : '<span class="tag">meu</span>'}</span><span class="mac">${gap && fillQ(f, gap) ? `<b class="fillq">${fillQ(f, gap)} g fecha</b><br>` : ''}${fmt0(f.k)} kcal · P ${fmt1(f.p)} /100 g</span></li>`).join('')
         : `<li class="muted" style="cursor:default">Nada encontrado. Crie um alimento novo abaixo.</li>`);
   };
   q.addEventListener('input', draw);
@@ -525,7 +555,8 @@ function quantityStep(foodId, initialQ) {
   const f = food(foodId);
   if (!f) return;
   sheetCtx.foodId = foodId;
-  const q0 = initialQ ?? (f.u || 100);
+  const g0 = sheetCtx.gap ? fillQ(f, sheetCtx.gap) : null;
+  const q0 = initialQ ?? g0 ?? (f.u || 100);
   openSheet(`<h2>${esc(f.n)}</h2>
     <div class="small muted">Por 100 g: ${fmt0(f.k)} kcal · P ${fmt1(f.p)} g · C ${fmt1(f.c)} g · G ${fmt1(f.g)} g</div>
     <div class="field" style="margin-top:12px"><label for="qty">Quantidade (g)</label>
@@ -540,6 +571,10 @@ function quantityStep(foodId, initialQ) {
     const q = num(inp.value) || 0;
     const m = macrosOf(f, q);
     $('#qty-prev').innerHTML = `<div><b>${fmt0(m.k)}</b><span>kcal</span></div><div><b>${fmt1(m.p)}</b><span>proteína</span></div><div><b>${fmt1(m.c)}</b><span>carbo</span></div><div><b>${fmt1(m.g)}</b><span>gordura</span></div>`;
+    if (sheetCtx.gap && !sheetCtx.ref) {
+      const g = sheetCtx.gap, left = ['p', 'c', 'g'].map(k => [k, g[k] - m[k]]).filter(([, v]) => Math.abs(v) >= 2);
+      $('#qty-cmp').innerHTML = `<div class="small" style="margin:-4px 0 12px">${left.length ? 'Depois disso: ' + left.map(([k, v]) => v > 0 ? `faltam ${fmt0(v)} g ${MAC_NAME[k]}` : `<span class="pend">+${fmt0(-v)} g ${MAC_NAME[k]}</span>`).join(' · ') : 'Fecha a refeição ✓'}</div>`;
+    }
     if (sheetCtx.ref) {
       const rt = rateSwap(sheetCtx.ref.m, m);
       $('#qty-cmp').innerHTML = `<div class="small" style="margin:-4px 0 12px">Comparado a ${esc(sheetCtx.ref.label)}: <span class="rate ${rt.cls}">${rt.txt}</span><br><span class="delta">${deltaText(sheetCtx.ref.m, m)}</span></div>`;
@@ -593,18 +628,27 @@ function makeEntry(foodId, q, extra = {}) {
 }
 function findPlanItem(mealId, itemId) { return (S.plan.meals[mealId] || []).find(i => i.id === itemId); }
 
+const RATE_ORD = {good: 0, warn: 1, bad: 2};
 function planOptsHtml(pi, currentOi, action, extra = '') {
   const refF = food(pi.opts[0].f);
   const refM = refF ? macrosOf(refF, pi.opts[0].q) : ZERO;
-  return pi.opts.map((o, i) => {
-    const f = food(o.f);
-    if (!f) return '';
+  // prescrito primeiro, depois as trocas mais parecidas; só 3 aparecem de cara
+  const order = pi.opts.map((o, i) => {
+    const f = food(o.f); if (!f) return null;
+    const om = macrosOf(f, o.q), rt = i ? rateSwap(refM, om) : null;
+    return {i, sc: i === 0 ? -1 : RATE_ORD[rt.cls] * 10000 + Math.abs(om.k - refM.k)};
+  }).filter(Boolean).sort((a, b) => a.sc - b.sc).map(x => x.i);
+  const SHOW = 4;
+  const hidden = order.length - SHOW;
+  return order.map((i, pos) => {
+    const o = pi.opts[i], f = food(o.f);
     const om = macrosOf(f, o.q);
     const rt = i === 0 ? null : rateSwap(refM, om);
-    return `<button class="opt ${currentOi === i ? 'current' : ''}" data-action="${action}" data-oi="${i}" ${extra}>
+    const more = pos >= SHOW && i !== currentOi;
+    return `<button class="opt ${currentOi === i ? 'current' : ''} ${more ? 'more' : ''}" data-action="${action}" data-oi="${i}" ${extra}>
       <div class="top-l"><b>${esc(f.n)} · ${fmt0(o.q)} g</b>${i === 0 ? '<span class="chip">prescrito</span>' : `<span class="rate ${rt.cls}">${rt.txt}</span>`}</div>
       <div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}${i ? `<br>${deltaText(refM, om)}` : ''}</div></button>`;
-  }).join('');
+  }).join('') + (hidden > 0 ? `<button class="linkish small show-more" data-action="opts-more">Ver mais ${hidden} ${hidden === 1 ? 'opção' : 'opções'} ▾</button>` : '');
 }
 
 function pendingSheet(mealId, itemId) {
@@ -636,9 +680,13 @@ function editEntrySheet(mealId, entryId) {
     <div class="preview" id="qty-prev"></div>
     ${swaps}
     <div class="row" style="margin-top:12px"><button class="btn danger" data-action="del-entry">Remover</button>
-    <div class="spacer"></div><button class="btn" data-action="close-sheet">Fechar</button><button class="btn primary" data-action="save-entry">Salvar</button></div>`);
+    <div class="spacer"></div><span class="small muted" id="autosave">salva sozinho</span><button class="btn primary" data-action="close-sheet">Pronto</button></div>`);
+  let tmr;
   const upd = () => {
-    const mm = macrosOf(e, num($('#qty').value) || 0);
+    const q = num($('#qty').value) || 0;
+    const mm = macrosOf(e, q);
+    clearTimeout(tmr);
+    if (q > 0) tmr = setTimeout(() => { editDay(cur.date, d => { const x = (d.meals[mealId] || []).find(y => y.id === entryId); if (x) x.q = q; }); render(); const a = $('#autosave'); if (a) a.textContent = 'salvo ✓'; }, 500);
     $('#qty-prev').innerHTML = `<div><b>${fmt0(mm.k)}</b><span>kcal</span></div><div><b>${fmt1(mm.p)}</b><span>proteína</span></div><div><b>${fmt1(mm.c)}</b><span>carbo</span></div><div><b>${fmt1(mm.g)}</b><span>gordura</span></div>`;
   };
   $('#qty').addEventListener('input', upd);
@@ -1104,16 +1152,8 @@ function renderHome() {
     <div class="small muted">${lw && lw !== t ? `Última: ${dec(S.days[lw].w)} kg em ${shortDate(lw)}` : ''}</div></div>
   </section>
 
-  <div class="section-title">Relatório da semana</div>
-  <section class="card"><h2>Calorias por dia <span class="sub">últimos 7 dias</span></h2>${kcalBars(7)}</section>
-  <section class="card"><div class="stats">
-    <div class="stat"><b>${s7.p != null ? fmt0(s7.p) + ' g' : '—'}</b><span>proteína média/dia${pg ? ` (meta ${fmt0(pg.goal)} g)` : ''}</span></div>
-    <div class="stat"><b>${s7.gym}</b><span>treinos de musculação em 7 dias</span></div>
-    <div class="stat ${freeWeek > freeMax ? 'over' : ''}"><b>${freeWeek}/${freeMax}</b><span>refeições livres nesta semana</span></div>
-  </div>${s7.cm ? `<div class="small muted" style="margin-top:8px">${s7.cm} min de aeróbico nos últimos 7 dias</div>` : ''}</section>
-  <section class="card"><h2>Evolução do peso <span class="sub">últimos 6 meses · kg</span></h2>${weightChart('hw', addDays(t, -182), 'Registre seu peso acima ou em Corpo.')}</section>
   ${pendingFreeCard()}
-  ${monthCard()}`;
+  <button class="btn soft wide" data-action="go" data-area="evo">Ver evolução e relatórios ↗</button>`;
   bindCharts();
 }
 
@@ -1129,7 +1169,21 @@ function freeMealSheet(mid) {
     <div class="field"><label for="free-desc">O que foi</label><textarea class="input" id="free-desc" rows="3" placeholder="ex.: 3 fatias de pizza de calabresa, 1 lata de Coca Zero">${esc(f?.desc || '')}</textarea></div>
     <h3>Macros <span class="muted">(opcional, se ficar vazio fica pendente)</span></h3>
     <div class="grid4">${[['k', 'kcal'], ['p', 'Prot. g'], ['c', 'Carb. g'], ['g', 'Gord. g']].map(([k, l]) => `<div class="field"><label for="free-${k}">${l}</label><input class="input" id="free-${k}" inputmode="decimal" value="${f?.[k] ? dec(f[k]) : ''}"></div>`).join('')}</div>
-    <div class="row" style="margin-top:14px">${f ? '<button class="btn danger" data-action="del-free">Remover</button>' : ''}<div class="spacer"></div><button class="btn" data-action="close-sheet">Cancelar</button><button class="btn primary" data-action="save-free">Salvar</button></div>`);
+    <div class="row" style="margin-top:14px">${f ? '<button class="btn danger" data-action="del-free">Remover</button>' : ''}<div class="spacer"></div><span class="small muted" id="autosave">salva sozinho</span><button class="btn primary" data-action="close-sheet">Pronto</button></div>`);
+  let tmr;
+  const autosave = () => {
+    clearTimeout(tmr);
+    tmr = setTimeout(() => {
+      const desc = $('#free-desc')?.value.trim();
+      if (!desc) return;
+      const v = {desc};
+      for (const k of ['k', 'p', 'c', 'g']) { const n = num($('#free-' + k).value); if (n) v[k] = n; }
+      editDay(cur.date, d => { (d.free ||= {})[mid] = v; });
+      render();
+      const a = $('#autosave'); if (a) a.textContent = 'salvo ✓';
+    }, 600);
+  };
+  document.querySelectorAll('#free-desc, [id^="free-"]').forEach(i => i.addEventListener('input', autosave));
 }
 const weekOf = d => { const mon = addDays(d, -((parseISO(d).getDay() + 6) % 7)); return [mon, addDays(mon, 6)]; };
 function pendingFree() {
@@ -1221,6 +1275,7 @@ function renderEvo() {
   const per = s => s.weekly ? 'média por semana' : 'por dia';
   let html = `<div class="home-head"><div class="eyebrow">Evolução</div><h1>Como estou indo</h1></div>
     <div class="evo-chips">${chips}</div><div class="range">${rangeBtns}</div>`;
+  if (all) html += `<section class="card"><h2>Calorias por dia <span class="sub">últimos 7 dias</span></h2>${kcalBars(7)}</section>${monthCard()}`;
   if (want('peso')) html += card('Peso', 'kg', weightChart('e-w', start, 'Sem pesagens no período.'));
   if (want('gordura')) html += card('Gordura corporal', '%', lineChart('e-bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Eu (JP7)', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Sem medidas no período.', minPad: 0.3}));
   if (want('kcal')) {
@@ -1514,6 +1569,7 @@ document.addEventListener('click', ev => {
     case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); break;
     case 'quick-cardio': { const m = S.settings.cardioMin || 30; editDay(date, d => (d.cardio ||= []).push({id: uid(), t: lastCardioType(), min: m})); render(); toast(`+${m} min de aeróbico`); break; }
     case 'evo': evoSel = el.dataset.k; localStorage.setItem('diario-evo', evoSel); render(); break;
+    case 'opts-more': el.parentElement.classList.add('all'); el.remove(); break;
     case 'toggle-meal': { const k = date + ':' + el.dataset.meal; const cur0 = el.getAttribute('aria-expanded') === 'true'; openMeals[k] = !cur0; render(); break; }
     case 'toggle-subs': openSubs[el.dataset.k] = !openSubs[el.dataset.k]; render(); break;
     case 'water': { const ml = +el.dataset.ml; editDay(date, d => { d.water = Math.max(0, (d.water || 0) + ml); }); render(); if (ml > 0) toast(`+${ml} ml de água`, () => { editDay(date, d => { d.water = Math.max(0, (d.water || 0) - ml); }); render(); }); break; }
@@ -1531,14 +1587,15 @@ document.addEventListener('click', ev => {
       pickFood(`Adicionar em ${mname}`, (fid, q) => {
         editDay(date, d => { (d.meals[mealId] ||= []).push(makeEntry(fid, q)); });
         closeSheet(); render();
-        toast(`${food(fid).n} adicionado`);
-      });
+        toast(`${food(fid).n} ${fmt0(q)} g adicionado`);
+      }, {gap: mealGap(date, mealId)});
       sheetCtx.confirmLabel = 'Adicionar';
       break;
     }
     case 'pick-food': quantityStep(el.dataset.id); break;
+    case 'gap-add': sheetCtx.onPick(el.dataset.id, +el.dataset.q); break;
     case 'set-qty': $('#qty').value = r1(+el.dataset.q); $('#qty').dispatchEvent(new Event('input')); break;
-    case 'back-to-search': { const c = sheetCtx; pickFood('Buscar alimento', c.onPick, {ref: c.ref}); sheetCtx.confirmLabel = c.confirmLabel; break; }
+    case 'back-to-search': { const c = sheetCtx; pickFood('Buscar alimento', c.onPick, {ref: c.ref, gap: c.gap}); sheetCtx.confirmLabel = c.confirmLabel; break; }
     case 'confirm-qty': {
       const q = num($('#qty').value);
       if (!q || q <= 0) { toast('Informe a quantidade em gramas'); return; }
