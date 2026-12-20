@@ -213,9 +213,10 @@ function deltaText(ref, cand) {
 /* ---------- navegação ---------- */
 const AREAS = {
   hoje: {label: 'Hoje', icon: '⌂', subs: []},
-  alim: {label: 'Alimentação', icon: '◍', subs: [['dia', 'Diário'], ['plano', 'Plano'], ['evolucao', 'Evolução'], ['alimentos', 'Alimentos']]},
-  treino: {label: 'Treino', icon: '↯', subs: [['dia', 'Diário'], ['evolucao', 'Evolução']]},
-  corpo: {label: 'Corpo', icon: '◎', subs: [['dia', 'Medidas'], ['evolucao', 'Evolução'], ['avaliacoes', 'Avaliações']]},
+  alim: {label: 'Dieta', icon: '◍', subs: [['dia', 'Diário'], ['plano', 'Plano'], ['alimentos', 'Alimentos']]},
+  treino: {label: 'Treino', icon: '↯', subs: [['dia', 'Diário']]},
+  corpo: {label: 'Corpo', icon: '◎', subs: [['dia', 'Medidas'], ['avaliacoes', 'Avaliações']]},
+  evo: {label: 'Evolução', icon: '↗', subs: []},
   ajustes: {label: 'Ajustes', icon: '⚙', subs: []},
 };
 let cur = {area: localStorage.getItem('diario-area') || 'hoje', sub: {alim: 'dia', treino: 'dia', corpo: 'dia'}, date: todayISO(), range: 90, calMonth: null};
@@ -232,7 +233,7 @@ function render() {
   if (cur.area === 'hoje') cur.date = todayISO();
   $('#tabs').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button data-area="${k}" class="${k === cur.area ? 'active' : ''}"><span class="ti">${a.icon}</span>${a.label}</button>`).join('');
   $('#subtabs').innerHTML = A.subs.map(([k, l]) => `<button data-sub="${k}" class="${k === cur.tab ? 'on' : ''}">${l}</button>`).join('');
-  $('#subtabs').style.display = A.subs.length ? '' : 'none';
+  $('#subtabs').style.display = A.subs.length > 1 ? '' : 'none';
   const showDate = A.subs.length && cur.tab === 'dia';
   $('.datebar').style.display = showDate ? '' : 'none';
   $('.top').style.display = A.subs.length ? '' : 'none';
@@ -240,6 +241,7 @@ function render() {
   $('#today-btn').hidden = cur.date === todayISO();
   if (cur.area === 'hoje') return renderHome();
   if (cur.area === 'ajustes') return renderSettings();
+  if (cur.area === 'evo') return renderEvo();
   ({dia: renderDay, plano: renderPlan, evolucao: renderProgress, alimentos: renderFoods, avaliacoes: renderAssess})[cur.tab]();
 }
 
@@ -1155,6 +1157,91 @@ function monthCard() {
     <tbody>${rows.map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td><td class="muted">${r[2]}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 
+/* ---------- Evolução (tudo num lugar) ---------- */
+const EVO = [
+  ['tudo', 'Tudo'], ['peso', 'Peso'], ['gordura', '% gordura'], ['kcal', 'Calorias'], ['macros', 'Macros'],
+  ['aerobico', 'Aeróbico'], ['musc', 'Musculação'], ['agua', 'Água'], ['livre', 'Refeições livres'], ['medidas', 'Medidas'],
+];
+let evoSel = localStorage.getItem('diario-evo') || 'tudo';
+// série diária ou semanal (períodos longos viram média/soma por semana)
+function evoSeries(start, fn, how = 'avg') {
+  const t = todayISO();
+  const first = start < '2000' ? (Object.keys(S.days).sort()[0] || t) : start;
+  const n = daysBetween(first, t) + 1;
+  const weekly = how === 'sumw' || n > 62;
+  const pts = [];
+  if (!weekly) {
+    for (let i = 0; i < n; i++) { const d = addDays(first, i), v = fn(S.days[d], d); if (v != null) pts.push({x: d, y: v}); }
+    return {pts, weekly};
+  }
+  let ws = addDays(first, -((parseISO(first).getDay() + 6) % 7));
+  while (ws <= t) {
+    const vals = [];
+    for (let i = 0; i < 7; i++) { const d = addDays(ws, i); if (d < first || d > t) continue; const v = fn(S.days[d], d); if (v != null) vals.push(v); }
+    if (vals.length) pts.push({x: ws, y: how === 'avg' ? vals.reduce((a, b) => a + b, 0) / vals.length : vals.reduce((a, b) => a + b, 0)});
+    ws = addDays(ws, 7);
+  }
+  return {pts, weekly: true};
+}
+function renderEvo() {
+  const start = rangeStart();
+  const sel = evoSel, all = sel === 'tudo', want = k => all || sel === k;
+  const chips = EVO.map(([k, l]) => `<button class="chip ${k === sel ? 'on' : ''}" data-action="evo" data-k="${k}">${l}</button>`).join('');
+  const rangeBtns = [[30, '30 dias'], [90, '90 dias'], [365, '1 ano'], [0, 'Tudo']].map(([v, l]) => `<button class="${cur.range === v ? 'on' : ''}" data-action="range" data-v="${v}">${l}</button>`).join('');
+  const food = d => d && dayHasFood(d);
+  const card = (title, sub, body) => `<section class="card"><h2>${title} <span class="sub">${sub}</span></h2>${body}</section>`;
+  const per = s => s.weekly ? 'média por semana' : 'por dia';
+  let html = `<div class="home-head"><div class="eyebrow">Evolução</div><h1>Como estou indo</h1></div>
+    <div class="evo-chips">${chips}</div><div class="range">${rangeBtns}</div>`;
+  if (want('peso')) html += card('Peso', 'kg', weightChart('e-w', start, 'Sem pesagens no período.'));
+  if (want('gordura')) html += card('Gordura corporal', '%', lineChart('e-bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Eu (JP7)', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Sem medidas no período.', minPad: 0.3}));
+  if (want('kcal')) {
+    const s = evoSeries(start, d => food(d) ? dayTotal(d).k : null);
+    html += card('Calorias', `kcal ${per(s)}`, lineChart('e-k', [{name: 'kcal', color: 'var(--series-1)', pts: s.pts.map(p => ({...p, y: Math.round(p.y)}))}], {label: 'Calorias', empty: 'Sem dieta registrada no período.', minPad: 50}) + planNote('k'));
+  }
+  if (want('macros')) {
+    const mk = f => evoSeries(start, d => food(d) ? dayTotal(d)[f] : null);
+    const sp = mk('p'), sc = mk('c'), sg = mk('g');
+    html += card('Macros', `g ${per(sp)}`, lineChart('e-m', [{name: 'Proteína', color: 'var(--prot)', pts: sp.pts}, {name: 'Carboidrato', color: 'var(--carb)', pts: sc.pts}, {name: 'Gordura', color: 'var(--fat)', pts: sg.pts}], {unit: ' g', label: 'Macros por dia', empty: 'Sem dieta registrada no período.', minPad: 5}) + planNote('m'));
+  }
+  if (want('aerobico')) {
+    const s = evoSeries(start, (d, ds) => d ? cardioOf(ds) : null, 'sumw');
+    html += card('Aeróbico', 'minutos por semana', lineChart('e-c', [{name: 'min', color: 'var(--carb)', pts: s.pts}], {unit: ' min', label: 'Minutos de aeróbico por semana', empty: 'Sem aeróbico no período.', minPad: 10}) + `<div class="small muted">Meta: ${(S.settings.cardioMin || 30) * (S.settings.cardioDays || 5)} min por semana (${S.settings.cardioMin || 30} min × ${S.settings.cardioDays || 5} dias).</div>`);
+  }
+  if (want('musc')) {
+    const s = evoSeries(start, d => d && d.gym === true ? 1 : d && d.gym === false ? 0 : null, 'sumw');
+    html += card('Musculação', 'treinos por semana', lineChart('e-g', [{name: 'treinos', color: 'var(--series-1)', pts: s.pts}], {label: 'Treinos por semana', empty: 'Sem treinos no período.', minPad: 1}) + (all ? '' : `<h3>Últimas 8 semanas</h3>${trainingCalendar()}`));
+  }
+  if (want('agua')) {
+    const s = evoSeries(start, d => d && d.water ? d.water / 1000 : null);
+    html += card('Água', `litros ${per(s)}`, lineChart('e-a', [{name: 'L', color: 'var(--series-1)', pts: s.pts}], {unit: ' L', label: 'Água', empty: 'Sem água registrada no período.', minPad: 0.3}));
+  }
+  if (want('livre')) {
+    const s = evoSeries(start, d => d ? Object.keys(d.free || {}).length || null : null, 'sumw');
+    html += card('Refeições livres', 'por semana', lineChart('e-l', [{name: 'livres', color: 'var(--carb)', pts: s.pts}], {label: 'Refeições livres por semana', empty: 'Nenhuma refeição livre no período.', minPad: 1}) + `<div class="small muted">Limite combinado: ${S.settings.freeMax || 2} por semana.</div>`);
+  }
+  if (want('medidas')) {
+    const as = [...(S.assess || [])].filter(a => a.data >= start).sort((a, b) => a.data.localeCompare(b.data));
+    const ser = (k, name, color) => ({name, color, pts: as.filter(a => a.v[k] != null).map(a => ({x: a.data, y: a.v[k]}))});
+    html += card('Circunferências', 'cm · avaliações do nutricionista', lineChart('e-ci', [ser('cCintura', 'Cintura', 'var(--series-1)'), ser('cAbdomen', 'Abdômen', 'var(--series-2)')], {unit: '', label: 'Circunferências', empty: 'Sem avaliações no período.'}))
+      + card('Massa livre de gordura', 'kg · nutricionista', lineChart('e-mlg', [ser('mlg', 'MLG', 'var(--series-1)')], {unit: '', label: 'Massa livre de gordura', empty: 'Sem avaliações no período.'}))
+      + card('Soma das dobras', 'mm · nutricionista', lineChart('e-sd', [ser('somaDobras', 'Dobras', 'var(--series-2)')], {unit: '', label: 'Soma das dobras', empty: 'Sem avaliações no período.'}));
+  }
+  if (!all) {
+    const area = {peso: 'corpo', gordura: 'corpo', medidas: 'corpo', kcal: 'alim', macros: 'alim', agua: 'alim', livre: 'alim', aerobico: 'treino', musc: 'treino'}[sel];
+    const prev = cur.area; cur.area = area;
+    html += `<section class="card"><h2>Histórico <span class="sub">toque para abrir o dia</span></h2>${historyTable(start)}</section>`;
+    cur.area = prev;
+  }
+  view.innerHTML = html;
+  bindCharts();
+}
+function planNote(kind) {
+  const p = planDayTotal();
+  if (!p.k) return '';
+  return `<div class="small muted">Plano do nutricionista: ${kind === 'k' ? `${fmt0(p.k)} kcal por dia` : `P ${fmt0(p.p)} g · C ${fmt0(p.c)} g · G ${fmt0(p.g)} g por dia`}.</div>`;
+}
+
 /* ---------- Evolução por área ---------- */
 function renderProgress() {
   const start = rangeStart();
@@ -1398,6 +1485,7 @@ document.addEventListener('click', ev => {
     }
     case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); break;
     case 'quick-cardio': { const m = S.settings.cardioMin || 30; editDay(date, d => (d.cardio ||= []).push({id: uid(), t: lastCardioType(), min: m})); render(); toast(`+${m} min de aeróbico`); break; }
+    case 'evo': evoSel = el.dataset.k; localStorage.setItem('diario-evo', evoSel); render(); break;
     case 'toggle-meal': { const k = date + ':' + el.dataset.meal; const cur0 = el.getAttribute('aria-expanded') === 'true'; openMeals[k] = !cur0; render(); break; }
     case 'toggle-subs': openSubs[el.dataset.k] = !openSubs[el.dataset.k]; render(); break;
     case 'water': { const ml = +el.dataset.ml; editDay(date, d => { d.water = Math.max(0, (d.water || 0) + ml); }); render(); if (ml > 0) toast(`+${ml} ml de água`, () => { editDay(date, d => { d.water = Math.max(0, (d.water || 0) - ml); }); render(); }); break; }
