@@ -86,6 +86,30 @@ const allFoods = () => {
   return Object.values(out).sort((a, b) => a.n.localeCompare(b.n, 'pt-BR'));
 };
 
+// Carrega o plano do nutricionista (plano-nutri.js) como refeições e itens do plano.
+function applyNutriPlan(force) {
+  const P = window.PLANO_NUTRI;
+  if (!P) return false;
+  if (!force && (S.presetV || 0) >= P.versao) return false;
+  const hasOwnPlan = Object.values(S.plan.meals).some(a => a.length);
+  if (!force && hasOwnPlan && !S.presetV) { S.presetV = P.versao; save(); return false; }
+  const used = new Set(Object.values(S.days).flatMap(d => Object.entries(d.meals || {}).filter(([, a]) => a.length).map(([k]) => k)));
+  const ids = new Set(P.refeicoes.map(r => r.id));
+  S.settings.meals = [...P.refeicoes.map(r => ({id: r.id, name: r.name})), ...S.settings.meals.filter(m => used.has(m.id) && !ids.has(m.id))];
+  S.plan.meals = {};
+  const fid = n => { const id = 'b:' + slug(n); return food(id) ? id : (allFoods().find(f => f.n === n) || {}).id; };
+  for (const r of P.refeicoes) {
+    S.plan.meals[r.id] = r.itens.map(([n, q, subs = []], i) => ({
+      id: `${r.id}-${i}`,
+      opts: [[n, q], ...subs].map(([sn, sq]) => ({f: fid(sn), q: sq})).filter(o => o.f),
+    })).filter(it => it.opts.length);
+  }
+  S.plan.u = now(); S.settings.u = now(); S.presetV = P.versao;
+  save();
+  return true;
+}
+applyNutriPlan(false);
+
 const blankDay = () => ({meals: {}, cardio: [], u: 0});
 const getDay = date => S.days[date] || blankDay();
 function editDay(date, fn) {
@@ -203,21 +227,31 @@ function renderDay() {
   for (const m of S.settings.meals) {
     const items = day.meals[m.id] || [];
     const mt = mealTotal(day, m.id);
-    const planItems = (S.plan.meals[m.id] || []).filter(it => it.opts.length);
+    const planItems = (S.plan.meals[m.id] || []).filter(it => it.opts.length && food(it.opts[0].f));
+    const pending = planItems.filter(it => !items.some(e => e.pl === it.id));
+    const planTot = planItems.reduce((t, it) => addM(t, macrosOf(food(it.opts[0].f), it.opts[0].q)), ZERO);
     html += `<section class="card">
       <div class="meal-head"><h2>${esc(m.name)}</h2>
         ${items.length ? `<div class="meal-tot"><b>${fmt0(mt.k)} kcal</b><br>P ${fmt1(mt.p)} · C ${fmt1(mt.c)} · G ${fmt1(mt.g)}</div>` : ''}
       </div>
       ${items.length ? `<ul class="items">${items.map(e => {
         const em = entryMacros(e);
-        const swapped = e.pl && e.oi > 0;
+        const swapped = e.pl && e.oi !== 0;
         return `<li class="item clickable" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}">
           <div class="nm"><b>${esc(e.n)}${swapped ? '<span class="swap-tag">troca</span>' : ''}</b><span>${fmt0(e.q)} g · P ${fmt1(em.p)} · C ${fmt1(em.c)} · G ${fmt1(em.g)}</span></div>
           <div class="kc"><b>${fmt0(em.k)}</b> kcal</div></li>`;
       }).join('')}</ul>` : ''}
+      ${pending.length ? `<ul class="items pending-list">${pending.map(it => {
+        const f = food(it.opts[0].f), pm = macrosOf(f, it.opts[0].q);
+        return `<li class="item pending">
+          <button class="check" data-action="eat-item" data-meal="${m.id}" data-item="${it.id}" aria-label="Marcar ${esc(f.n)} como comido"></button>
+          <div class="nm clickable" data-action="pending-sheet" data-meal="${m.id}" data-item="${it.id}"><b>${esc(f.n)}${it.opts.length > 1 ? `<span class="swap-tag">${it.opts.length - 1} subst.</span>` : ''}</b><span>${fmt0(it.opts[0].q)} g · P ${fmt1(pm.p)} · C ${fmt1(pm.c)} · G ${fmt1(pm.g)}</span></div>
+          <div class="kc">${fmt0(pm.k)} kcal</div></li>`;
+      }).join('')}</ul>` : ''}
+      ${planItems.length ? `<div class="small muted" style="margin-top:6px">Plano: ${fmt0(planTot.k)} kcal · P ${fmt1(planTot.p)} · C ${fmt1(planTot.c)} · G ${fmt1(planTot.g)}</div>` : ''}
       <div class="meal-actions">
-        <button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Alimento</button>
-        ${planItems.length ? `<button class="btn sm" data-action="apply-plan" data-meal="${m.id}">Usar plano${items.some(e => e.pl) ? ' de novo' : ''}</button>` : ''}
+        ${pending.length > 1 ? `<button class="btn soft sm" data-action="eat-all" data-meal="${m.id}">✓ Comi tudo do plano</button>` : ''}
+        <button class="btn sm ${pending.length > 1 ? '' : 'soft'}" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button>
       </div>
     </section>`;
   }
@@ -388,6 +422,32 @@ function makeEntry(foodId, q, extra = {}) {
 }
 function findPlanItem(mealId, itemId) { return (S.plan.meals[mealId] || []).find(i => i.id === itemId); }
 
+function planOptsHtml(pi, currentOi, action) {
+  const refF = food(pi.opts[0].f);
+  const refM = refF ? macrosOf(refF, pi.opts[0].q) : ZERO;
+  return pi.opts.map((o, i) => {
+    const f = food(o.f);
+    if (!f) return '';
+    const om = macrosOf(f, o.q);
+    const rt = i === 0 ? null : rateSwap(refM, om);
+    return `<button class="opt ${currentOi === i ? 'current' : ''}" data-action="${action}" data-oi="${i}">
+      <div class="top-l"><b>${esc(f.n)} · ${fmt0(o.q)} g</b>${i === 0 ? '<span class="chip">prescrito</span>' : `<span class="rate ${rt.cls}">${rt.txt}</span>`}</div>
+      <div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}${i ? `<br>${deltaText(refM, om)}` : ''}</div></button>`;
+  }).join('');
+}
+
+function pendingSheet(mealId, itemId) {
+  const pi = findPlanItem(mealId, itemId);
+  if (!pi) return;
+  sheetCtx = {mealId, itemId};
+  const f0 = food(pi.opts[0].f);
+  openSheet(`<h2>${esc(f0 ? f0.n : 'Item do plano')}</h2>
+    <div class="small muted" style="margin-bottom:10px">${pi.opts.length > 1 ? 'Escolha o que você comeu. As substituições são comparadas com a opção prescrita.' : 'Sem substituições cadastradas para este item.'}</div>
+    ${planOptsHtml(pi, -1, 'eat-opt')}
+    <div class="row" style="margin-top:6px"><button class="btn" data-action="close-sheet">Fechar</button><div class="spacer"></div>
+    <button class="btn" data-action="eat-other">Comi outra coisa</button></div>`);
+}
+
 function editEntrySheet(mealId, entryId) {
   const day = getDay(cur.date);
   const e = (day.meals[mealId] || []).find(x => x.id === entryId);
@@ -397,19 +457,8 @@ function editEntrySheet(mealId, entryId) {
   const m = entryMacros(e);
   let swaps = '';
   if (pi && pi.opts.length > 1) {
-    const refF = food(pi.opts[0].f);
-    const refM = refF ? macrosOf(refF, pi.opts[0].q) : m;
     swaps = `<h3 style="margin-top:18px">Substituições do plano</h3>
-      <div class="small muted" style="margin-bottom:8px">Comparadas com a opção prescrita (${esc(refF ? refF.n : '?')} ${fmt0(pi.opts[0].q)} g).</div>` +
-      pi.opts.map((o, i) => {
-        const f = food(o.f);
-        if (!f) return '';
-        const om = macrosOf(f, o.q);
-        const rt = i === 0 ? null : rateSwap(refM, om);
-        return `<button class="opt ${e.oi === i ? 'current' : ''}" data-action="swap-to" data-oi="${i}">
-          <div class="top-l"><b>${esc(f.n)} · ${fmt0(o.q)} g</b>${i === 0 ? '<span class="chip">prescrito</span>' : `<span class="rate ${rt.cls}">${rt.txt}</span>`}</div>
-          <div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}${i ? `<br>${deltaText(refM, om)}` : ''}</div></button>`;
-      }).join('');
+      <div class="small muted" style="margin-bottom:8px">Comparadas com a opção prescrita.</div>` + planOptsHtml(pi, e.oi, 'swap-to');
   }
   openSheet(`<h2>${esc(e.n)}</h2>
     <div class="field"><label for="qty">Quantidade (g)</label><input class="input" id="qty" inputmode="decimal" value="${e.q}"></div>
@@ -429,7 +478,7 @@ function editEntrySheet(mealId, entryId) {
 function renderPlan() {
   let html = `<section class="card"><h2>Plano alimentar</h2>
     <div class="small muted">Cadastre aqui o que o nutricionista passou. Em cada item, a primeira opção é a prescrita e as outras são as substituições.
-    No dia, o botão “Usar plano” coloca a refeição inteira, e tocando em um alimento você troca pela substituição vendo se os macros batem.</div></section>`;
+    No dia, os itens do plano já aparecem em cada refeição: marque o círculo quando comer, ou toque no nome para escolher uma substituição e ver se os macros batem.</div></section>`;
   for (const m of S.settings.meals) {
     const items = S.plan.meals[m.id] || [];
     let tot = ZERO;
@@ -642,6 +691,9 @@ function renderSettings() {
   view.innerHTML = `<section class="card"><h2>Meta de proteína</h2>
     <div class="row"><div class="field"><label for="s-ppk">Gramas por kg de peso</label><input class="input" id="s-ppk" inputmode="decimal" value="${st.ppk}"></div></div>
     <div class="small muted" style="margin-top:6px">A meta do dia usa o peso mais recente registrado até aquela data.</div></section>
+  <section class="card"><h2>Plano do nutricionista</h2>
+    <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
+    <button class="btn" data-action="reload-plan">Recarregar plano</button></section>
   <section class="card"><h2>Refeições</h2>
     ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
     <button class="linkish" data-action="add-meal">+ Refeição</button></section>
@@ -793,7 +845,7 @@ document.addEventListener('click', ev => {
       toast('Substituição aplicada');
       break;
     }
-    case 'apply-plan': {
+    case 'eat-all': {
       const mealId = el.dataset.meal;
       const items = (S.plan.meals[mealId] || []).filter(it => it.opts[0] && food(it.opts[0].f));
       editDay(date, d => {
@@ -801,9 +853,34 @@ document.addEventListener('click', ev => {
         for (const it of items) if (!arr.some(e => e.pl === it.id)) arr.push(makeEntry(it.opts[0].f, it.opts[0].q, {pl: it.id, oi: 0}));
       });
       render();
-      toast('Plano aplicado. Toque num alimento para trocar ou ajustar.');
+      toast('Refeição marcada. Toque num alimento para trocar ou ajustar.');
       break;
     }
+    case 'eat-item': {
+      const it = findPlanItem(el.dataset.meal, el.dataset.item);
+      editDay(date, d => (d.meals[el.dataset.meal] ||= []).push(makeEntry(it.opts[0].f, it.opts[0].q, {pl: it.id, oi: 0})));
+      render();
+      break;
+    }
+    case 'pending-sheet': pendingSheet(el.dataset.meal, el.dataset.item); break;
+    case 'eat-opt': {
+      const {mealId, itemId} = sheetCtx;
+      const it = findPlanItem(mealId, itemId), o = it.opts[+el.dataset.oi];
+      editDay(date, d => (d.meals[mealId] ||= []).push(makeEntry(o.f, o.q, {pl: it.id, oi: +el.dataset.oi})));
+      closeSheet(); render();
+      break;
+    }
+    case 'eat-other': {
+      const {mealId, itemId} = sheetCtx;
+      const it = findPlanItem(mealId, itemId), f0 = food(it.opts[0].f);
+      pickFood('O que você comeu no lugar?', (fid, q) => {
+        editDay(date, d => (d.meals[mealId] ||= []).push(makeEntry(fid, q, {pl: it.id, oi: -1})));
+        closeSheet(); render();
+      }, {ref: {m: macrosOf(f0, it.opts[0].q), label: `${f0.n} ${fmt0(it.opts[0].q)} g`}});
+      sheetCtx.confirmLabel = 'Adicionar';
+      break;
+    }
+    case 'reload-plan': applyNutriPlan(true); render(); toast('Plano do nutricionista recarregado'); break;
 
     case 'gym': {
       const v = el.dataset.v === '1';

@@ -38,7 +38,7 @@ window.BASE_FOODS = [
   {n:"Sardinha em conserva (óleo)", k:285, p:15.9, c:0, g:24.0},
   {n:"Camarão cozido", k:90, p:19.0, c:0, g:1.0},
   {n:"Ovo inteiro cozido", k:146, p:13.3, c:0.6, g:9.5, u:50, un:"unidade"},
-  {n:"Ovo frito", k:240, p:15.6, c:1.2, g:18.6, u:50, un:"unidade"},
+  {n:"Ovo frito", k:240, p:15.6, c:1.2, g:18.6, u:50, un:"ovo"},
   {n:"Clara de ovo cozida", k:59, p:13.4, c:0, g:0.1, u:33, un:"clara"},
   {n:"Peito de peru fatiado", k:110, p:20.0, c:2.0, g:2.0, u:15, un:"fatia"},
   {n:"Presunto cozido", k:94, p:14.3, c:2.1, g:2.7, u:15, un:"fatia"},
@@ -103,6 +103,12 @@ window.BASE_FOODS = [
   // Outros
   {n:"Mel", k:309, p:0, c:84.0, g:0, u:15, un:"colher de sopa"},
   {n:"Açúcar", k:387, p:0.3, c:99.5, g:0, u:5, un:"colher de chá"},
+  {n:"Acelga", k:21, p:2.1, c:4.3, g:0.1, u:20, un:"folha grande"},
+  {n:"Farelo de aveia", k:246, p:17.3, c:66.2, g:7.0, u:10, un:"colher de sopa"},
+  {n:"Filé de tilápia cozido", k:128, p:26.2, c:0, g:2.7, u:60, un:"filé médio"},
+  {n:"Proteína texturizada de soja (seca)", k:330, p:52.0, c:30.0, g:1.0},
+  {n:"Ovo mexido", k:210, p:13.6, c:1.0, g:16.2, u:50, un:"ovo"},
+  {n:"Ômega 3 (cápsula de óleo de peixe)", k:900, p:0, c:0, g:100, u:1.5, un:"cápsula"},
   {n:"Chocolate 70% cacau", k:580, p:7.8, c:46.0, g:43.0},
   {n:"Café coado sem açúcar", k:9, p:0.7, c:1.5, g:0.1, u:50, un:"xícara"},
 ];

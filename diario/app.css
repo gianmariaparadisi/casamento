@@ -265,3 +265,8 @@ table.hist tr.click { cursor: pointer; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast button { background: none; border: 0; color: var(--accent); font-weight: 700; margin-left: 10px; pointer-events: auto; }
 .meal-head + .plan-item { border-top: 0; }
+.item.pending { opacity: .78; }
+.item.pending .nm b { font-weight: 500; }
+.items + .pending-list { border-top: 1px dashed var(--line); margin-top: 0; }
+.check { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--faint); background: none; flex: none; padding: 0; }
+.check:active { background: var(--good); border-color: var(--good); }
