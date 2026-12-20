@@ -208,7 +208,7 @@ function scaleOffsets() {
 function offsetsHtml() {
   const o = scaleOffsets();
   if (!o.length) return myScales().length + 1 > 1 ? '<div class="small muted" style="margin-top:6px">Quando houver pesagens em balanças diferentes com até 3 dias de distância, aparece aqui quanto uma marca a mais que a outra.</div>' : '';
-  return `<div class="small muted" style="margin-top:6px">${o.map(x => `A balança “${esc(x.b.n)}” marca em média <b>${x.avg >= 0 ? '+' : '−'}${fmt1(Math.abs(x.avg))} kg</b> a mais que a balança “${esc(x.a.n)}” (${x.n} ${x.n === 1 ? 'par' : 'pares'} de pesagens)`).join('<br>')}</div>`;
+  return `<div class="small muted" style="margin-top:6px">${o.map(x => `A balança “${esc(x.b.n)}” marca em média <b>${fmt1(Math.abs(x.avg))} kg a ${x.avg >= 0 ? 'mais' : 'menos'}</b> que a balança “${esc(x.a.n)}” (${x.n} ${x.n === 1 ? 'par' : 'pares'} de pesagens)`).join('<br>')}</div>`;
 }
 // meta de proteína = proteína do plano do nutricionista
 const proteinGoal = () => { const p = S.settings.meals.reduce((t, m) => t + planMealTotal(m.id).p, 0); return p ? {goal: p} : null; };
