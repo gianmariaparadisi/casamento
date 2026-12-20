@@ -345,7 +345,8 @@ function renderDay() {
     const pending = fr ? [] : planItems.filter(it => !items.some(e => e.pl === it.id));
     const pt = planMealTotal(m.id);
     const st = openMeals[openKey + m.id];
-    const open = st != null ? st : (date === todayISO() && firstPend && firstPend.id === m.id);
+    const curMeal = date === todayISO() ? (compState(date)?.next || S.settings.meals.find(x => mealTime(x) != null && nowMinutes() <= mealTime(x) + 60) || firstPend) : null;
+    const open = st != null ? st : !!(curMeal && curMeal.id === m.id);
     const doneN = planItems.length - pending.length;
     let chip;
     if (fr) chip = '<span class="chip-s over">livre</span>';
@@ -370,6 +371,8 @@ function renderDay() {
       html += `<div class="meal-actions"><button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button></div></div></section>`;
       continue;
     }
+    const cs = compState(date);
+    if (cs && cs.next.id === m.id) html += compHtml(date);
     if (pt.k && items.length) html += `<div class="mc-macros">P ${fmt1(mt.p)}/${fmt1(pt.p)} · C ${fmt1(mt.c)}/${fmt1(pt.c)} · G ${fmt1(mt.g)}/${fmt1(pt.g)} g</div>`;
     const rows = [];
     for (const it of planItems) { const e = items.find(x => x.pl === it.id); rows.push(e ? {e, it} : {it}); }
@@ -840,6 +843,74 @@ function weightChart(id, start, empty) {
   ], {unit: '', label: 'Peso ao longo do tempo', empty});
 }
 
+/* ---------- compensar o que faltou ---------- */
+const COMP_PROT = ['Proteína texturizada de soja (seca)', 'Whey protein concentrado', 'Peito de frango grelhado', 'Filé de tilápia cozido', 'Atum em conserva (água)', 'Iogurte natural desnatado', 'Queijo cottage'];
+const COMP_CARB = ['Laranja pera', 'Banana prata', 'Tangerina poncã', 'Maçã', 'Goma de tapioca', 'Batata doce cozida', 'Arroz integral cozido'];
+const COMP_MAX = {'Whey protein concentrado': 40, 'Proteína texturizada de soja (seca)': 50, 'Goma de tapioca': 60};
+const round5 = q => Math.max(5, Math.round(q / 5) * 5);
+const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+// só para hoje: o que faltou das refeições que já passaram (horário + 1 h), descontando extras da refeição atual
+function compState(date) {
+  if (date !== todayISO()) return null;
+  const day = getDay(date);
+  if (day.noComp) return null;
+  const nm = nowMinutes();
+  const meals = S.settings.meals.filter(m => mealTime(m) != null);
+  const past = meals.filter(m => nm > mealTime(m) + 60);
+  const next = meals.find(m => nm <= mealTime(m) + 60);
+  if (!past.length || !next) return null;
+  if (past.some(m => freePending(freeOf(day, m.id)))) return null;
+  let plan = ZERO, ate = ZERO;
+  for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
+  for (const e of day.meals[next.id] || []) if (!e.pl) ate = addM(ate, entryMacros(e));
+  const def = {k: plan.k - ate.k, p: plan.p - ate.p, c: plan.c - ate.c, g: plan.g - ate.g};
+  if (def.p < 5 && def.c < 10) return null;
+  return {def, next};
+}
+function compOptions(def) {
+  const pick = names => names.map(n => food('b:' + slug(n))).filter(Boolean);
+  const P = pick(COMP_PROT), C = pick(COMP_CARB);
+  const opts = [];
+  const carbFill = (rem, used) => C.filter(f => f.c > 5).map(f => {
+    const q = Math.min(round5(rem / f.c * 100), 300);
+    return {items: [...used, {f, q}]};
+  });
+  if (def.p >= 5) {
+    for (const f of P) {
+      const q = Math.min(round5(def.p / f.p * 100), COMP_MAX[f.n] || 250);
+      const remC = def.c - f.c * q / 100;
+      if (remC >= 8) opts.push(...carbFill(remC, [{f, q}]));
+      else opts.push({items: [{f, q}]});
+    }
+  } else opts.push(...carbFill(def.c, []));
+  for (const o of opts) {
+    o.m = o.items.reduce((t, it) => addM(t, macrosOf(it.f, it.q)), ZERO);
+    o.score = Math.abs(o.m.p - Math.max(def.p, 0)) + 0.6 * Math.abs(o.m.c - Math.max(def.c, 0)) + Math.max(0, o.m.g - Math.max(def.g, 0) - 3);
+  }
+  opts.sort((a, b) => a.score - b.score);
+  // variedade: um alimento principal diferente em cada opção
+  const out = [], seen = new Set();
+  for (const o of opts) { const key = o.items[0].f.n; if (seen.has(key)) continue; seen.add(key); out.push(o); if (out.length === 3) break; }
+  return out;
+}
+function compHtml(date) {
+  const cs = compState(date);
+  if (!cs) return '';
+  const {def, next} = cs;
+  const parts = [];
+  if (def.p >= 5) parts.push(`${fmt0(def.p)} g de proteína`);
+  if (def.c >= 10) parts.push(`${fmt0(def.c)} g de carbo`);
+  const opts = compOptions(def);
+  if (!opts.length) return '';
+  compCache = {meal: next.id, opts};
+  return `<div class="comp">
+    <div class="comp-h"><b>Faltou ${parts.join(' e ')}</b> das refeições anteriores. Se quiser compensar em ${esc(next.name.replace(/^.*?·\s*/, ''))}:</div>
+    ${opts.map((o, i) => `<button class="comp-o" data-action="comp-add" data-i="${i}"><span>${o.items.map(it => `${esc(it.f.n)} <b>${fmt0(it.q)} g</b>`).join(' + ')}</span><small>+P ${fmt0(o.m.p)} · +C ${fmt0(o.m.c)} · ${fmt0(o.m.k)} kcal</small></button>`).join('')}
+    <button class="linkish small" data-action="comp-skip">Não quero compensar hoje</button>
+  </div>`;
+}
+let compCache = null;
+
 /* ---------- Hoje ---------- */
 function renderHome() {
   const t = todayISO(), day = getDay(t), tot = dayTotal(day);
@@ -903,6 +974,7 @@ function renderHome() {
 
   const s7 = (() => { let gym = 0, cm = 0, pS = 0, pN = 0; for (let i = 0; i < 7; i++) { const d = S.days[addDays(t, -i)]; if (!d) continue; if (d.gym) gym++; cm += (d.cardio || []).reduce((s, c) => s + c.min, 0); if (dayHasFood(d)) { pS += dayTotal(d).p; pN++; } } return {gym, cm, p: pN ? pS / pN : null}; })();
 
+  const compH = compHtml(t);
   view.innerHTML = `<div class="home-head"><div class="eyebrow">Hoje</div><h1>${esc(prettyDate(t).replace(/^Hoje · /, ''))}</h1></div>
   ${remind.length ? `<section class="reminders">${remind.map(([cls, txt, act, a1, a2, lab]) => `<div class="rem ${cls}"><span>${cls === 'warn' ? '!' : '•'}</span><div>${txt}</div>${act ? `<button class="btn sm" data-action="${act}" ${act === 'go' ? `data-area="${a1}" data-sub="${a2}"` : `data-d="${a1}"`}>${lab}</button>` : ''}</div>`).join('')}</section>` : `<section class="reminders"><div class="rem ok"><span>✓</span><div>Tudo em dia por enquanto.</div></div></section>`}
 
@@ -910,6 +982,7 @@ function renderHome() {
     <div class="summary-top"><div><div class="eyebrow">Alimentação</div><div class="hero">${fmt0(tot.k)}<small>${plan.k ? `/ ${fmt0(plan.k)} kcal` : 'kcal'}</small></div></div><div class="spacer"></div>${plan.k ? statusChip(tot.k, plan.k, ' kcal', true) : ''}</div>
     <div class="pbs">${pbar('Calorias', tot.k, plan.k, ' kcal', 'k', true, true)}${pg ? pbar('Proteína', tot.p, pg.goal, ' g', 'p', true, true) : ''}</div>
     ${nextHtml}
+    ${compH}
   </section>
 
   <section class="card">
@@ -1253,6 +1326,14 @@ document.addEventListener('click', ev => {
     case 'edit-assess': assessSheet(el.dataset.d); break;
     case 'save-assess': saveAssess(); break;
     case 'del-assess': { const d = sheetCtx.assessDate; S.assess = S.assess.filter(a => a.data !== d); save(); closeSheet(); render(); toast('Avaliação removida'); break; }
+    case 'comp-add': {
+      const o = compCache?.opts[+el.dataset.i];
+      if (!o) break;
+      editDay(date, d => { for (const it of o.items) (d.meals[compCache.meal] ||= []).push(makeEntry(it.f.id, it.q, {comp: true})); });
+      render(); toast('Adicionado. Toque no alimento para ajustar ou remover.');
+      break;
+    }
+    case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); break;
     case 'toggle-meal': { const k = date + ':' + el.dataset.meal; const cur0 = el.getAttribute('aria-expanded') === 'true'; openMeals[k] = !cur0; render(); break; }
     case 'toggle-subs': openSubs[el.dataset.k] = !openSubs[el.dataset.k]; render(); break;
     case 'water': { const ml = +el.dataset.ml; editDay(date, d => { d.water = Math.max(0, (d.water || 0) + ml); }); render(); if (ml > 0) toast(`+${ml} ml de água`, () => { editDay(date, d => { d.water = Math.max(0, (d.water || 0) - ml); }); render(); }); break; }

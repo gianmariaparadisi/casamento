@@ -404,3 +404,8 @@ table.assess th .linkish { font-weight: 700; color: var(--accent-strong); }
 .pbs2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .mc .food:not(.done) .food-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .mc .food:not(.done) .food-main b { display: inline; }
+/* sugestão para compensar */
+.comp { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.comp-h { font-size: 13.5px; margin-bottom: 8px; }
+.comp-o { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
+.comp-o small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
