@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Diário de dieta e treino</title>
+<meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Diário">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="datebar">
+    <button class="icon-btn" data-action="prev-day" aria-label="Dia anterior">‹</button>
+    <label class="date-label">
+      <span id="date-text"></span>
+      <input type="date" id="date-input" aria-label="Escolher data">
+    </label>
+    <button class="icon-btn" data-action="next-day" aria-label="Próximo dia">›</button>
+    <button class="today-btn" data-action="today" id="today-btn">Hoje</button>
+  </div>
+</header>
+
+<main id="view"></main>
+
+<nav class="tabs" aria-label="Seções">
+  <button data-tab="dia" class="active"><span class="ti">◉</span>Dia</button>
+  <button data-tab="plano"><span class="ti">☰</span>Plano</button>
+  <button data-tab="evolucao"><span class="ti">↗</span>Evolução</button>
+  <button data-tab="alimentos"><span class="ti">✚</span>Alimentos</button>
+  <button data-tab="ajustes"><span class="ti">⚙</span>Ajustes</button>
+</nav>
+
+<div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" hidden>
+  <div class="sheet-handle"></div>
+  <div id="sheet-body"></div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="foods.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
