@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Diário de dieta e treino</title>
-<meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#f4f5f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -20,12 +20,12 @@
 <header class="top">
   <div class="datebar">
     <button class="icon-btn" data-action="prev-day" aria-label="Dia anterior">‹</button>
-    <label class="date-label">
-      <span id="date-text"></span>
-      <input type="date" id="date-input" aria-label="Escolher data">
-    </label>
+    <button class="date-label" data-action="open-cal" aria-label="Abrir calendário"><span id="date-text"></span> <span class="caret">▾</span></button>
     <button class="icon-btn" data-action="next-day" aria-label="Próximo dia">›</button>
     <button class="today-btn" data-action="today" id="today-btn">Hoje</button>
+  </div>
+  <div class="filter" id="filter" role="group" aria-label="Filtrar">
+    <button data-filter="all">Tudo</button><button data-filter="dieta">Dieta</button><button data-filter="treino">Treino</button>
   </div>
 </header>
 
