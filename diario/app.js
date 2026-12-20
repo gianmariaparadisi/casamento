@@ -168,7 +168,8 @@ function weightFor(date) {
   const d = best || ds[0];
   return {w: S.days[d].wN || S.days[d].w, date: d, src: S.days[d].wN ? 'nutri' : 'eu'};
 }
-const proteinGoal = date => { const w = weightFor(date); return w ? {goal: w.w * S.settings.ppk, ...w} : null; };
+// meta de proteína = proteína do plano do nutricionista
+const proteinGoal = () => { const p = S.settings.meals.reduce((t, m) => t + planMealTotal(m.id).p, 0); return p ? {goal: p} : null; };
 
 function plannedTraining(date) {
   const st = S.settings;
@@ -294,6 +295,7 @@ function pbar(label, val, target, unit, key, round, compact) {
     <div class="pb-h"><span class="pb-l"><i class="dot ${key}"></i>${label}</span><span class="pb-v">${f(val)} / ${f(target)}${unit} <b>${stxt}</b></span></div>
     <div class="pb-t"><span style="width:${Math.min(pct, SCALE) / SCALE * 100}%"></span><i style="left:${100 / SCALE * 100}%"></i></div></div>`;
 }
+const openMeals = {}, openSubs = {};
 function renderDay() {
   const showD = cur.area === 'alim', showT = cur.area === 'treino', showC = cur.area === 'corpo';
   const date = cur.date;
@@ -314,89 +316,93 @@ function renderDay() {
       <div class="spacer"></div>
       ${hasPlan ? statusChip(tot.k, planDay.k, ' kcal', true) : ''}
     </div>
-    ${hasPlan ? `<div class="pbs">
-      ${pbar('Calorias', tot.k, planDay.k, ' kcal', 'k', true)}
-      ${pbar('Proteína', tot.p, planDay.p, ' g', 'p')}
-      ${pbar('Carboidrato', tot.c, planDay.c, ' g', 'c')}
-      ${pbar('Gordura', tot.g, planDay.g, ' g', 'g')}
-    </div><div class="small muted" style="margin-top:8px">Comparado com o plano do nutricionista. O traço marca 100%.</div>` : `
+    ${hasPlan ? `<div class="pbs pbs2">
+      ${pbar('kcal', tot.k, planDay.k, '', 'k', true, true)}
+      ${pbar('Prot.', tot.p, planDay.p, ' g', 'p', true, true)}
+      ${pbar('Carb.', tot.c, planDay.c, ' g', 'c', true, true)}
+      ${pbar('Gord.', tot.g, planDay.g, ' g', 'g', true, true)}
+    </div>` : `
     <div class="macros">
       <div class="macro"><div class="lab"><i class="dot p"></i>Proteína</div><div class="val">${fmt1(tot.p)} g</div></div>
       <div class="macro"><div class="lab"><i class="dot c"></i>Carboidrato</div><div class="val">${fmt1(tot.c)} g</div></div>
       <div class="macro"><div class="lab"><i class="dot g"></i>Gordura</div><div class="val">${fmt1(tot.g)} g</div></div>
     </div>`}
-    <div class="goal">
-      ${pg ? `
-        <div class="goal-head"><span>Meta de proteína <span class="muted small">(${fmt1(S.settings.ppk)} g/kg × ${fmt1(pg.w)} kg)</span></span><b>${r0(pct)}%</b></div>
-        <div class="bar ${pct >= 100 ? 'done' : ''}"><span style="width:${Math.min(100, pct)}%"></span></div>
-        <div class="small muted" style="margin-top:4px">${fmt1(tot.p)} de ${fmt0(pg.goal)} g${pct >= 100 ? ' · meta batida ✓' : ` · faltam ${fmt1(pg.goal - tot.p)} g`}</div>`
-      : `<div class="small muted">Registre seu peso abaixo para calcular a meta de proteína (${fmt1(S.settings.ppk)} g por kg).</div>`}
-    </div>
   </section>`;
 
-  if (showD) for (const m of S.settings.meals) {
+  if (showD) {
+  const openKey = date + ':';
+  const firstPend = S.settings.meals.find(m => !freeOf(day, m.id) && (S.plan.meals[m.id] || []).some(it => it.opts[0] && food(it.opts[0].f) && !(day.meals[m.id] || []).some(e => e.pl === it.id)));
+  for (const m of S.settings.meals) {
     const items = day.meals[m.id] || [];
     const mt = mealTotal(day, m.id);
-    const planItems = (S.plan.meals[m.id] || []).filter(it => it.opts.length && food(it.opts[0].f));
-    const pending = planItems.filter(it => !items.some(e => e.pl === it.id));
-    const pt = planMealTotal(m.id);
-    // ordem: itens do plano (comidos ou não) e depois extras
-    const rows = [];
-    for (const it of planItems) {
-      const e = items.find(x => x.pl === it.id);
-      rows.push(e ? {e, it} : {it});
-    }
-    for (const e of items) if (!planItems.some(it => it.id === e.pl)) rows.push({e});
     const fr = freeOf(day, m.id);
+    const planItems = (S.plan.meals[m.id] || []).filter(it => it.opts.length && food(it.opts[0].f));
+    const pending = fr ? [] : planItems.filter(it => !items.some(e => e.pl === it.id));
+    const pt = planMealTotal(m.id);
+    const st = openMeals[openKey + m.id];
+    const open = st != null ? st : (date === todayISO() && firstPend && firstPend.id === m.id);
+    const doneN = planItems.length - pending.length;
+    let chip;
+    if (fr) chip = '<span class="chip-s over">livre</span>';
+    else if (!items.length) chip = `<span class="chip-s">${planItems.length ? `0/${planItems.length}` : 'vazio'}</span>`;
+    else if (pending.length) chip = `<span class="chip-s under">${doneN}/${planItems.length}</span>`;
+    else chip = pt.k ? statusChip(mt.k, pt.k, ' kcal', true) : `<span class="chip-s ok">✓</span>`;
+    const sumLine = fr ? esc(fr.desc) : pending.length && items.length ? `Falta: ${pending.map(it => esc(food(it.opts[0].f).n)).join(', ')}` : `${fmt0(mt.k)}${pt.k ? ' / ' + fmt0(pt.k) : ''} kcal · P ${fmt0(mt.p)}${pt.p ? '/' + fmt0(pt.p) : ''} g`;
+    const pct = pt.k ? Math.min(100, mt.k / pt.k * 100) : 0;
+    html += `<section class="meal mc ${open ? 'open' : ''} ${!pending.length && (items.length || fr) ? 'complete' : ''}">
+      <button class="mc-head" data-action="toggle-meal" data-meal="${m.id}" aria-expanded="${open}">
+        <div class="mc-t"><h2>${esc(m.name)}</h2>${chip}<span class="caret">▾</span></div>
+        <div class="mc-s">${sumLine}</div>
+        ${pt.k && !fr ? `<div class="mc-bar ${status(mt.k, pt.k).cls}"><span style="width:${pct}%"></span></div>` : ''}
+      </button>`;
+    if (!open) { html += '</section>'; continue; }
+    html += '<div class="mc-body">';
     if (fr) {
       const fm = freeM(fr);
-      html += `<section class="meal"><div class="meal-title"><h2>${esc(m.name)}</h2><span class="chip-s over">refeição livre</span></div>
-        <div class="food done free-card"><div class="food-main" data-action="free-meal" data-meal="${m.id}"><b>Refeição livre</b><div class="food-q">${esc(fr.desc)}</div>
-        <div class="food-m">${freePending(fr) ? '<span class="pend">macros pendentes</span>' : `${fmt0(fm.k)} kcal · P ${fmt1(fm.p)} · C ${fmt1(fm.c)} · G ${fmt1(fm.g)}`}</div></div></div>
-        ${items.map(e => { const em = entryMacros(e); return `<div class="food done"><div class="food-main" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}"><b>${esc(e.n)}</b><div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div></div><button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar">✓</button></div>`; }).join('')}
-        <div class="meal-actions"><button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button></div></section>`;
+      html += `<div class="food done free-card"><div class="food-main" data-action="free-meal" data-meal="${m.id}"><b>Refeição livre</b><div class="food-q">${esc(fr.desc)}</div>
+        <div class="food-m">${freePending(fr) ? '<span class="pend">macros pendentes</span>' : `${fmt0(fm.k)} kcal · P ${fmt1(fm.p)} · C ${fmt1(fm.c)} · G ${fmt1(fm.g)}`}</div></div></div>`;
+      for (const e of items) { const em = entryMacros(e); html += `<div class="food done"><div class="food-main" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}"><b>${esc(e.n)}</b><div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div></div><button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar">✓</button></div>`; }
+      html += `<div class="meal-actions"><button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button></div></div></section>`;
       continue;
     }
-    html += `<section class="meal">
-      <div class="meal-title"><h2>${esc(m.name)}</h2>${pt.k ? statusChip(mt.k, pt.k, ' kcal', true) : (items.length ? `<span class="chip-s">${fmt0(mt.k)} kcal</span>` : '')}</div>
-      ${pt.k ? `<div class="card meal-bars">
-        ${pbar('kcal', mt.k, pt.k, '', 'k', true, true)}
-        ${pbar('P', mt.p, pt.p, ' g', 'p', false, true)}
-        ${pbar('C', mt.c, pt.c, ' g', 'c', false, true)}
-        ${pbar('G', mt.g, pt.g, ' g', 'g', false, true)}
-      </div>` : ''}
-      ${rows.map(({e, it}) => {
-        const nSubs = it ? it.opts.length - 1 : 0;
-        if (e) {
-          const em = entryMacros(e);
-          const swapped = e.pl && e.oi !== 0;
-          return `<div class="food done">
-            <div class="food-main" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}">
-              <b>${esc(e.n)}${swapped ? '<span class="swap-tag">troca</span>' : ''}</b>
-              <div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div>
-              <div class="food-m">P ${fmt1(em.p)} · C ${fmt1(em.c)} · G ${fmt1(em.g)}</div>
-              ${nSubs ? `<span class="pill">⇆ Ver opções de substituição</span>` : ''}
-            </div>
-            <button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar ${esc(e.n)}">✓</button>
-          </div>`;
-        }
+    if (pt.k && items.length) html += `<div class="mc-macros">P ${fmt1(mt.p)}/${fmt1(pt.p)} · C ${fmt1(mt.c)}/${fmt1(pt.c)} · G ${fmt1(mt.g)}/${fmt1(pt.g)} g</div>`;
+    const rows = [];
+    for (const it of planItems) { const e = items.find(x => x.pl === it.id); rows.push(e ? {e, it} : {it}); }
+    for (const e of items) if (!planItems.some(it => it.id === e.pl)) rows.push({e});
+    html += rows.map(({e, it}) => {
+      const nSubs = it ? it.opts.length - 1 : 0;
+      const sk = `${date}:${m.id}:${it ? it.id : e.id}`;
+      const so = nSubs && openSubs[sk];
+      const toggle = nSubs ? `<button class="subs-t ${so ? 'on' : ''}" data-action="toggle-subs" data-k="${sk}">⇆ ${nSubs} ${nSubs === 1 ? 'opção' : 'opções'} <span class="caret">▾</span></button>` : '';
+      let row;
+      if (e) {
+        const em = entryMacros(e);
+        const swapped = e.pl && e.oi !== 0;
+        row = `<div class="food done">
+          <div class="food-main" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}">
+            <b>${esc(e.n)}${swapped ? '<span class="swap-tag">troca</span>' : ''}</b>
+            <div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div></div>
+          ${toggle}
+          <button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar ${esc(e.n)}">✓</button></div>`;
+        if (so) row += `<div class="subs">${planOptsHtml(it, e.oi, 'swap-to', `data-meal="${m.id}" data-entry="${e.id}"`)}</div>`;
+      } else {
         const f = food(it.opts[0].f), pm = macrosOf(f, it.opts[0].q);
-        return `<div class="food">
+        row = `<div class="food">
           <div class="food-main" data-action="pending-sheet" data-meal="${m.id}" data-item="${it.id}">
             <b>${esc(f.n)}</b>
-            <div class="food-q">${fmt0(it.opts[0].q)} g · ${fmt0(pm.k)} kcal</div>
-            <div class="food-m">P ${fmt1(pm.p)} · C ${fmt1(pm.c)} · G ${fmt1(pm.g)}</div>
-            ${nSubs ? `<span class="pill">⇆ Ver opções de substituição</span>` : ''}
-          </div>
-          <button class="check" data-action="eat-item" data-meal="${m.id}" data-item="${it.id}" aria-label="Marcar ${esc(f.n)} como comido"></button>
-        </div>`;
-      }).join('')}
-      <div class="meal-actions">
+            <div class="food-q">${fmt0(it.opts[0].q)} g · ${fmt0(pm.k)} kcal</div></div>
+          ${toggle}
+          <button class="check" data-action="eat-item" data-meal="${m.id}" data-item="${it.id}" aria-label="Marcar ${esc(f.n)} como comido"></button></div>`;
+        if (so) row += `<div class="subs">${planOptsHtml(it, -1, 'eat-opt', `data-meal="${m.id}" data-item="${it.id}"`)}<button class="linkish small" data-action="eat-other" data-meal="${m.id}" data-item="${it.id}">Comi outra coisa</button></div>`;
+      }
+      return row;
+    }).join('');
+    html += `<div class="meal-actions">
         ${pending.length > 1 ? `<button class="btn green sm" data-action="eat-all" data-meal="${m.id}">✓ Comi tudo</button>` : ''}
-        <button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button>
+        <button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro</button>
         <button class="btn sm" data-action="free-meal" data-meal="${m.id}">Refeição livre</button>
-      </div>
-    </section>`;
+      </div></div></section>`;
+  }
   }
 
   // Corpo
@@ -570,7 +576,7 @@ function makeEntry(foodId, q, extra = {}) {
 }
 function findPlanItem(mealId, itemId) { return (S.plan.meals[mealId] || []).find(i => i.id === itemId); }
 
-function planOptsHtml(pi, currentOi, action) {
+function planOptsHtml(pi, currentOi, action, extra = '') {
   const refF = food(pi.opts[0].f);
   const refM = refF ? macrosOf(refF, pi.opts[0].q) : ZERO;
   return pi.opts.map((o, i) => {
@@ -578,7 +584,7 @@ function planOptsHtml(pi, currentOi, action) {
     if (!f) return '';
     const om = macrosOf(f, o.q);
     const rt = i === 0 ? null : rateSwap(refM, om);
-    return `<button class="opt ${currentOi === i ? 'current' : ''}" data-action="${action}" data-oi="${i}">
+    return `<button class="opt ${currentOi === i ? 'current' : ''}" data-action="${action}" data-oi="${i}" ${extra}>
       <div class="top-l"><b>${esc(f.n)} · ${fmt0(o.q)} g</b>${i === 0 ? '<span class="chip">prescrito</span>' : `<span class="rate ${rt.cls}">${rt.txt}</span>`}</div>
       <div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}${i ? `<br>${deltaText(refM, om)}` : ''}</div></button>`;
   }).join('');
@@ -897,7 +903,7 @@ function renderHome() {
 
   <section class="card">
     <div class="summary-top"><div><div class="eyebrow">Alimentação</div><div class="hero">${fmt0(tot.k)}<small>${plan.k ? `/ ${fmt0(plan.k)} kcal` : 'kcal'}</small></div></div><div class="spacer"></div>${plan.k ? statusChip(tot.k, plan.k, ' kcal', true) : ''}</div>
-    <div class="pbs">${pbar('Calorias', tot.k, plan.k, ' kcal', 'k', true, true)}${pg ? pbar(`Proteína (meta ${fmt1(S.settings.ppk)} g/kg)`, tot.p, pg.goal, ' g', 'p', true, true) : ''}</div>
+    <div class="pbs">${pbar('Calorias', tot.k, plan.k, ' kcal', 'k', true, true)}${pg ? pbar('Proteína', tot.p, pg.goal, ' g', 'p', true, true) : ''}</div>
     ${nextHtml}
   </section>
 
@@ -1132,10 +1138,9 @@ function renderSettings() {
   view.innerHTML = `<div class="home-head"><div class="eyebrow">Ajustes</div><h1>Configurações</h1></div>
   <div class="section-title">Alimentação</div>
   <section class="card"><h2>Metas</h2><div class="grid2">
-    <div class="field"><label for="s-ppk">Proteína (g por kg)</label><input class="input" id="s-ppk" inputmode="decimal" value="${dec(st.ppk)}"></div>
     <div class="field"><label for="s-water">Água por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || 3000}"></div>
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
-    <div class="small muted" style="margin-top:6px">A meta de proteína usa o peso mais recente registrado (o do nutricionista vale mais no mesmo dia).</div></section>
+    <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div></section>
   <section class="card"><h2>Plano do nutricionista</h2>
     <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
     <button class="btn" data-action="reload-plan">Recarregar plano</button></section>
@@ -1243,6 +1248,8 @@ document.addEventListener('click', ev => {
     case 'edit-assess': assessSheet(el.dataset.d); break;
     case 'save-assess': saveAssess(); break;
     case 'del-assess': { const d = sheetCtx.assessDate; S.assess = S.assess.filter(a => a.data !== d); save(); closeSheet(); render(); toast('Avaliação removida'); break; }
+    case 'toggle-meal': { const k = date + ':' + el.dataset.meal; const cur0 = el.getAttribute('aria-expanded') === 'true'; openMeals[k] = !cur0; render(); break; }
+    case 'toggle-subs': openSubs[el.dataset.k] = !openSubs[el.dataset.k]; render(); break;
     case 'water': { const ml = +el.dataset.ml; editDay(date, d => { d.water = Math.max(0, (d.water || 0) + ml); }); render(); if (ml > 0) toast(`+${ml} ml de água`, () => { editDay(date, d => { d.water = Math.max(0, (d.water || 0) - ml); }); render(); }); break; }
     case 'copy-free': {
       const txt = pendingFree().map(x => `${shortDateFull(x.d)} · ${x.meal}: ${x.f.desc}`).join('\n');
@@ -1308,7 +1315,7 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'swap-to': {
-      const {mealId, entryId} = sheetCtx;
+      const {mealId, entryId} = el.dataset.meal ? {mealId: el.dataset.meal, entryId: el.dataset.entry} : sheetCtx;
       const oi = +el.dataset.oi;
       editDay(date, d => {
         const arr = d.meals[mealId];
@@ -1347,14 +1354,15 @@ document.addEventListener('click', ev => {
     }
     case 'pending-sheet': pendingSheet(el.dataset.meal, el.dataset.item); break;
     case 'eat-opt': {
-      const {mealId, itemId} = sheetCtx;
+      const {mealId, itemId} = el.dataset.meal ? {mealId: el.dataset.meal, itemId: el.dataset.item} : sheetCtx;
+      delete openSubs[`${date}:${mealId}:${itemId}`];
       const it = findPlanItem(mealId, itemId), o = it.opts[+el.dataset.oi];
       editDay(date, d => (d.meals[mealId] ||= []).push(makeEntry(o.f, o.q, {pl: it.id, oi: +el.dataset.oi})));
       closeSheet(); render();
       break;
     }
     case 'eat-other': {
-      const {mealId, itemId} = sheetCtx;
+      const {mealId, itemId} = el.dataset.meal ? {mealId: el.dataset.meal, itemId: el.dataset.item} : sheetCtx;
       const it = findPlanItem(mealId, itemId), f0 = food(it.opts[0].f);
       pickFood('O que você comeu no lugar?', (fid, q) => {
         editDay(date, d => (d.meals[mealId] ||= []).push(makeEntry(fid, q, {pl: it.id, oi: -1})));
