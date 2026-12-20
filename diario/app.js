@@ -412,8 +412,15 @@ function renderDay() {
       }
       return row;
     }).join('');
+    for (const x of ((day.extra || {})[m.id] || [])) {
+      const f = food(x.f); if (!f) continue;
+      const xm = macrosOf(f, x.q);
+      html += `<div class="food"><div class="food-main"><b>${esc(f.n)} <span class="adj">sugestão</span></b><div class="food-q">${fmt0(x.q)} g · ${fmt0(xm.k)} kcal</div></div>
+        <button class="x-btn" data-action="extra-del" data-meal="${m.id}" data-id="${x.id}" aria-label="Tirar sugestão">×</button>
+        <button class="check" data-action="extra-eat" data-meal="${m.id}" data-id="${x.id}" aria-label="Marcar ${esc(f.n)} como comido"></button></div>`;
+    }
     html += `<div class="meal-actions">
-        ${pending.length > 1 ? `<button class="btn green sm" data-action="eat-all" data-meal="${m.id}">✓ Comi tudo</button>` : ''}
+        ${pending.length + ((day.extra || {})[m.id] || []).length > 1 ? `<button class="btn green sm" data-action="eat-all" data-meal="${m.id}">✓ Comi tudo</button>` : ''}
         <button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro</button>
         <button class="btn sm" data-action="free-meal" data-meal="${m.id}">Refeição livre</button>
       </div></div></section>`;
@@ -909,13 +916,16 @@ const COMP_MAX = {'Whey protein concentrado': 40, 'Proteína texturizada de soja
 const round5 = q => Math.max(5, Math.round(q / 5) * 5);
 const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 // só para hoje: o que faltou das refeições que já passaram (horário + 1 h), descontando extras da refeição atual
+const pastMealsNow = () => S.settings.meals.filter(m => mealTime(m) != null && nowMinutes() > mealTime(m) + 60).length;
+const compSnoozed = day => day.noComp === true || (typeof day.noComp === 'number' && day.noComp >= pastMealsNow());
 function compState(date) {
   if (date !== todayISO()) return null;
   const day = getDay(date);
-  if (day.noComp) return null;
   const nm = nowMinutes();
   const meals = S.settings.meals.filter(m => mealTime(m) != null);
   const past = meals.filter(m => nm > mealTime(m) + 60);
+  // "não quero ajustar" vale só até passar a próxima refeição; depois o assistente volta
+  if (compSnoozed(day)) return null;
   const next = meals.find(m => nm <= mealTime(m) + 60);
   if (!past.length || !next) return null;
   if (past.some(m => freePending(freeOf(day, m.id)))) return null;
@@ -923,6 +933,11 @@ function compState(date) {
   for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
   for (const e of day.meals[next.id] || []) if (!e.pl) ate = addM(ate, entryMacros(e));
   const def = {k: plan.k - ate.k, p: plan.p - ate.p, c: plan.c - ate.c, g: plan.g - ate.g};
+  // sugestões aceitas e ainda não comidas nas próximas refeições contam como compensação
+  for (const m of meals.filter(x => !past.includes(x))) for (const x of ((day.extra || {})[m.id] || [])) {
+    const f = food(x.f); if (!f) continue;
+    for (const k of ['k', 'p', 'c', 'g']) def[k] -= f[k] * x.q / 100;
+  }
   // reduções já combinadas nas próximas refeições contam como compensação
   for (const m of meals.filter(x => !past.includes(x))) for (const it of S.plan.meals[m.id] || []) {
     const a = (day.adj || {})[it.id], f = it.opts[0] && food(it.opts[0].f);
@@ -989,7 +1004,7 @@ function compHtml(date) {
   const dd = S.days[date] || {};
   const nAdj = Object.keys(dd.adj || {}).length;
   const undoAdj = nAdj ? `<button class="linkish small" data-action="unadj-all">Desfazer ${nAdj === 1 ? 'o ajuste' : `os ${nAdj} ajustes`} de hoje</button>` : '';
-  if (dd.noComp && date === todayISO()) return `<div class="comp-off small muted">Sugestões de equilíbrio ocultas hoje. <button class="linkish small" data-action="comp-unskip">Mostrar de novo</button> ${undoAdj}</div>`;
+  if (compSnoozed(dd) && date === todayISO()) return `<div class="comp-off small muted">Sugestões pausadas até a próxima refeição passar. <button class="linkish small" data-action="comp-unskip">Mostrar de novo</button> ${undoAdj}</div>`;
   const cs = compState(date);
   if (!cs) return nAdj && date === todayISO() ? `<div class="comp-off small muted">Ajustes de hoje aplicados ✓ ${undoAdj}</div>` : '';
   const {def, next} = cs;
@@ -1011,7 +1026,7 @@ function compHtml(date) {
     <div class="comp-h">Nas refeições anteriores: <b>${desc.join(' · ')}</b>.${opts.length ? ` Para equilibrar em ${where}:` : ''}</div>
     ${opts.length ? opts.map((o, i) => `<button class="comp-o" data-action="comp-add" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>P ${signed(o.m.p)} · C ${signed(o.m.c)} · G ${signed(o.m.g)} g · ${signed(o.m.k)} kcal</small></button>`).join('')
       : '<div class="small muted">Nenhum ajuste simples melhora o total. Dá para seguir o plano.</div>'}
-    <button class="linkish small" data-action="comp-skip">Não quero ajustar hoje</button> ${undoAdj}</div>`;
+    <button class="linkish small" data-action="comp-skip">Agora não</button> ${undoAdj}</div>`;
 }
 let compCache = null, undoComp = () => {};
 
@@ -1617,7 +1632,7 @@ document.addEventListener('click', ev => {
       editDay(date, d => {
         const arr = (d.meals[compCache.meal] ||= []);
         for (const it of o.items) {
-          if (it.c.kind === 'add') arr.push(makeEntry(it.c.f.id, it.x, {comp: true}));
+          if (it.c.kind === 'add') ((d.extra ||= {})[compCache.meal] ||= []).push({id: uid(), f: it.c.f.id, q: it.x});
           else {
             const nq = it.c.q - it.x;
             (d.adj ||= {})[it.c.it.id] = nq;
@@ -1628,7 +1643,17 @@ document.addEventListener('click', ev => {
       render(); toast('Ajuste aplicado', undoComp);
       break;
     }
-    case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); toast('Sugestões ocultas hoje', () => { editDay(date, d => { delete d.noComp; }); render(); }); break;
+    case 'comp-skip': editDay(date, d => { d.noComp = pastMealsNow(); }); render(); toast('Pausado até a próxima refeição', () => { editDay(date, d => { delete d.noComp; }); render(); }); break;
+    case 'extra-eat': case 'extra-del': {
+      const {meal, id} = el.dataset;
+      editDay(date, d => {
+        const list = (d.extra || {})[meal] || [], i = list.findIndex(x => x.id === id);
+        if (i < 0) return;
+        const [x] = list.splice(i, 1);
+        if (a === 'extra-eat' && food(x.f)) (d.meals[meal] ||= []).push(makeEntry(x.f, x.q, {comp: true}));
+      });
+      render(); break;
+    }
     case 'comp-unskip': editDay(date, d => { delete d.noComp; }); render(); break;
     case 'unadj': {
       const id = el.dataset.item;
@@ -1732,6 +1757,8 @@ document.addEventListener('click', ev => {
       editDay(date, d => {
         const arr = (d.meals[mealId] ||= []);
         for (const it of items) if (!arr.some(e => e.pl === it.id) && planQ(date, it) > 0) arr.push(makeEntry(it.opts[0].f, planQ(date, it), {pl: it.id, oi: 0}));
+        for (const x of ((d.extra || {})[mealId] || [])) if (food(x.f)) arr.push(makeEntry(x.f, x.q, {comp: true}));
+        if (d.extra) delete d.extra[mealId];
       });
       render();
       toast('Refeição marcada. Toque num alimento para trocar ou ajustar.');
