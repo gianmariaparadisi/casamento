@@ -405,7 +405,7 @@ function renderDay() {
         row = `<div class="food">
           <div class="food-main" data-action="pending-sheet" data-meal="${m.id}" data-item="${it.id}">
             <b>${esc(f.n)}</b>
-            <div class="food-q">${fmt0(aq)} g${aq !== it.opts[0].q ? ` <s>${fmt0(it.opts[0].q)}</s> <span class="adj">ajustado</span>` : ''} · ${fmt0(pm.k)} kcal</div></div>
+            <div class="food-q">${fmt0(aq)} g${aq !== it.opts[0].q ? ` <s>${fmt0(it.opts[0].q)}</s> <button class="adj" data-action="unadj" data-item="${it.id}">ajustado · desfazer</button>` : ''} · ${fmt0(pm.k)} kcal</div></div>
           ${toggle}
           <button class="check" data-action="eat-item" data-meal="${m.id}" data-item="${it.id}" aria-label="Marcar ${esc(f.n)} como comido"></button></div>`;
         if (so) row += `<div class="subs">${planOptsHtml(it, -1, 'eat-opt', `data-meal="${m.id}" data-item="${it.id}"`)}<button class="linkish small" data-action="eat-other" data-meal="${m.id}" data-item="${it.id}">Comi outra coisa</button></div>`;
@@ -986,8 +986,12 @@ function compOptions(def, pend) {
 }
 const signed = v => (v >= 0 ? '+' : '−') + fmt0(Math.abs(v));
 function compHtml(date) {
+  const dd = S.days[date] || {};
+  const nAdj = Object.keys(dd.adj || {}).length;
+  const undoAdj = nAdj ? `<button class="linkish small" data-action="unadj-all">Desfazer ${nAdj === 1 ? 'o ajuste' : `os ${nAdj} ajustes`} de hoje</button>` : '';
+  if (dd.noComp && date === todayISO()) return `<div class="comp-off small muted">Sugestões de equilíbrio ocultas hoje. <button class="linkish small" data-action="comp-unskip">Mostrar de novo</button> ${undoAdj}</div>`;
   const cs = compState(date);
-  if (!cs) return '';
+  if (!cs) return nAdj && date === todayISO() ? `<div class="comp-off small muted">Ajustes de hoje aplicados ✓ ${undoAdj}</div>` : '';
   const {def, next} = cs;
   const where = esc(next.name.replace(/^.*?·\s*/, ''));
   const day = getDay(date), done = day.meals[next.id] || [];
@@ -1007,9 +1011,9 @@ function compHtml(date) {
     <div class="comp-h">Nas refeições anteriores: <b>${desc.join(' · ')}</b>.${opts.length ? ` Para equilibrar em ${where}:` : ''}</div>
     ${opts.length ? opts.map((o, i) => `<button class="comp-o" data-action="comp-add" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>P ${signed(o.m.p)} · C ${signed(o.m.c)} · G ${signed(o.m.g)} g · ${signed(o.m.k)} kcal</small></button>`).join('')
       : '<div class="small muted">Nenhum ajuste simples melhora o total. Dá para seguir o plano.</div>'}
-    <button class="linkish small" data-action="comp-skip">Não quero ajustar hoje</button></div>`;
+    <button class="linkish small" data-action="comp-skip">Não quero ajustar hoje</button> ${undoAdj}</div>`;
 }
-let compCache = null;
+let compCache = null, undoComp = () => {};
 
 /* ---------- semana da dieta: plano x comido ---------- */
 function dietWeekHtml(t, sel = t) {
@@ -1608,6 +1612,8 @@ document.addEventListener('click', ev => {
     case 'comp-add': {
       const o = compCache?.opts[+el.dataset.i];
       if (!o) break;
+      const before = JSON.stringify(getDay(date));
+      undoComp = () => { S.days[date] = JSON.parse(before); save(); render(); };
       editDay(date, d => {
         const arr = (d.meals[compCache.meal] ||= []);
         for (const it of o.items) {
@@ -1619,10 +1625,22 @@ document.addEventListener('click', ev => {
           }
         }
       });
-      render(); toast('Ajuste aplicado. As quantidades novas aparecem nas refeições.');
+      render(); toast('Ajuste aplicado', undoComp);
       break;
     }
-    case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); break;
+    case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); toast('Sugestões ocultas hoje', () => { editDay(date, d => { delete d.noComp; }); render(); }); break;
+    case 'comp-unskip': editDay(date, d => { delete d.noComp; }); render(); break;
+    case 'unadj': {
+      const id = el.dataset.item;
+      editDay(date, d => { if (d.adj) delete d.adj[id]; for (const arr of Object.values(d.meals)) { const i = arr.findIndex(e => e.pl === id && e.q === 0); if (i >= 0) arr.splice(i, 1); } });
+      render(); toast('Ajuste desfeito');
+      break;
+    }
+    case 'unadj-all': {
+      editDay(date, d => { const ids = Object.keys(d.adj || {}); delete d.adj; for (const arr of Object.values(d.meals)) for (let i = arr.length - 1; i >= 0; i--) if (ids.includes(arr[i].pl) && arr[i].q === 0) arr.splice(i, 1); });
+      render(); toast('Ajustes desfeitos');
+      break;
+    }
     case 'quick-cardio': { const m = S.settings.cardioMin || 30; editDay(date, d => (d.cardio ||= []).push({id: uid(), t: lastCardioType(), min: m})); render(); toast(`+${m} min de aeróbico`); break; }
     case 'evo': evoSel = el.dataset.k; localStorage.setItem('diario-evo', evoSel); render(); break;
     case 'opts-more': el.parentElement.classList.add('all'); el.remove(); break;
