@@ -57,6 +57,8 @@ function defaultState() {
     settings: {
       u: 0,
       ppk: 2,
+      water: 3000,
+      freeMax: 2,
       meals: DEFAULT_MEALS,
       split: {1: 'Inferiores', 2: 'Superiores', 3: '', 4: 'Legs', 5: 'Pull', 6: 'Push', 0: ''},
       splitStart: '2027-01-04',
@@ -110,6 +112,32 @@ function applyNutriPlan(force) {
 }
 applyNutriPlan(false);
 
+// medidas existentes (medidas.js): avaliação do nutricionista e série própria (JP7)
+function seedMeasures() {
+  S.seeded = S.seeded || {nutri: [], eu: false};
+  S.assess = S.assess || [];
+  let changed = false;
+  const dayRef = d => S.days[d] || (S.days[d] = {meals: {}, cardio: [], u: 1});
+  for (const a of (window.AVALIACOES_NUTRI || [])) {
+    if (S.seeded.nutri.includes(a.data)) continue;
+    if (!S.assess.some(x => x.data === a.data)) S.assess.push(JSON.parse(JSON.stringify(a)));
+    const d = dayRef(a.data);
+    if (d.wN == null && a.v.peso) d.wN = a.v.peso;
+    if (d.bfN == null && a.v.gordura) d.bfN = a.v.gordura;
+    S.seeded.nutri.push(a.data); changed = true;
+  }
+  if (!S.seeded.eu && window.MEDIDAS_EU) {
+    for (const [data, w, bf] of window.MEDIDAS_EU) {
+      const d = dayRef(data);
+      if (d.w == null && w) d.w = w;
+      if (d.bfS == null && bf) d.bfS = bf;
+    }
+    S.seeded.eu = true; changed = true;
+  }
+  if (changed) save();
+}
+seedMeasures();
+
 const blankDay = () => ({meals: {}, cardio: [], u: 0});
 const getDay = date => S.days[date] || blankDay();
 function editDay(date, fn) {
@@ -124,17 +152,21 @@ const macrosOf = (f, q) => ({k: f.k * q / 100, p: f.p * q / 100, c: f.c * q / 10
 const addM = (a, b) => ({k: a.k + b.k, p: a.p + b.p, c: a.c + b.c, g: a.g + b.g});
 const ZERO = {k: 0, p: 0, c: 0, g: 0};
 const entryMacros = e => macrosOf(e, e.q);
-const mealTotal = (day, mid) => (day.meals[mid] || []).reduce((t, e) => addM(t, entryMacros(e)), ZERO);
-const dayTotal = day => Object.values(day.meals || {}).flat().reduce((t, e) => addM(t, entryMacros(e)), ZERO);
-const dayHasFood = day => Object.values(day.meals || {}).some(a => a.length);
+const freeOf = (day, mid) => (day.free || {})[mid] || null;
+const freeM = f => f ? {k: f.k || 0, p: f.p || 0, c: f.c || 0, g: f.g || 0} : ZERO;
+const freePending = f => !!f && !f.k;
+const mealTotal = (day, mid) => addM((day.meals[mid] || []).reduce((t, e) => addM(t, entryMacros(e)), ZERO), freeM(freeOf(day, mid)));
+const dayTotal = day => Object.values(day.free || {}).reduce((t, f) => addM(t, freeM(f)), Object.values(day.meals || {}).flat().reduce((t, e) => addM(t, entryMacros(e)), ZERO));
+const dayHasFood = day => Object.values(day.meals || {}).some(a => a.length) || Object.keys(day.free || {}).length > 0;
 
+// peso mais recente até a data; no mesmo dia, o do nutricionista vale mais
 function weightFor(date) {
-  const ds = Object.keys(S.days).filter(d => S.days[d].w).sort();
+  const ds = Object.keys(S.days).filter(d => S.days[d].w || S.days[d].wN).sort();
   if (!ds.length) return null;
   let best = null;
   for (const d of ds) { if (d <= date) best = d; }
   const d = best || ds[0];
-  return {w: S.days[d].w, date: d};
+  return {w: S.days[d].wN || S.days[d].w, date: d, src: S.days[d].wN ? 'nutri' : 'eu'};
 }
 const proteinGoal = date => { const w = weightFor(date); return w ? {goal: w.w * S.settings.ppk, ...w} : null; };
 
@@ -171,7 +203,16 @@ function deltaText(ref, cand) {
 }
 
 /* ---------- navegação ---------- */
-let cur = {tab: 'dia', date: todayISO(), range: 90, filter: localStorage.getItem('diario-filtro') || 'all', calMonth: null};
+const AREAS = {
+  hoje: {label: 'Hoje', icon: '⌂', subs: []},
+  alim: {label: 'Alimentação', icon: '◍', subs: [['dia', 'Diário'], ['plano', 'Plano'], ['evolucao', 'Evolução'], ['alimentos', 'Alimentos']]},
+  treino: {label: 'Treino', icon: '↯', subs: [['dia', 'Diário'], ['evolucao', 'Evolução']]},
+  corpo: {label: 'Corpo', icon: '◎', subs: [['dia', 'Medidas'], ['evolucao', 'Evolução'], ['avaliacoes', 'Avaliações']]},
+  ajustes: {label: 'Ajustes', icon: '⚙', subs: []},
+};
+let cur = {area: localStorage.getItem('diario-area') || 'hoje', sub: {alim: 'dia', treino: 'dia', corpo: 'dia'}, date: todayISO(), range: 90, calMonth: null};
+if (!AREAS[cur.area]) cur.area = 'hoje';
+Object.defineProperty(cur, 'tab', {get() { return this.sub[this.area] || this.area; }, set(v) { if (this.sub[this.area] !== undefined) this.sub[this.area] = v; }});
 const view = $('#view');
 
 function setDate(d) {
@@ -179,18 +220,23 @@ function setDate(d) {
   render();
 }
 function render() {
+  const A = AREAS[cur.area];
+  if (cur.area === 'hoje') cur.date = todayISO();
+  $('#tabs').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button data-area="${k}" class="${k === cur.area ? 'active' : ''}"><span class="ti">${a.icon}</span>${a.label}</button>`).join('');
+  $('#subtabs').innerHTML = A.subs.map(([k, l]) => `<button data-sub="${k}" class="${k === cur.tab ? 'on' : ''}">${l}</button>`).join('');
+  $('#subtabs').style.display = A.subs.length ? '' : 'none';
+  const showDate = A.subs.length && cur.tab === 'dia';
+  $('.datebar').style.display = showDate ? '' : 'none';
+  $('.top').style.display = A.subs.length ? '' : 'none';
   $('#date-text').textContent = prettyDate(cur.date);
   $('#today-btn').hidden = cur.date === todayISO();
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === cur.tab));
-  $('.datebar').style.display = cur.tab === 'dia' ? '' : 'none';
-  const showFilter = cur.tab === 'dia' || cur.tab === 'evolucao';
-  $('#filter').style.display = showFilter ? '' : 'none';
-  $('.top').style.display = showFilter ? '' : 'none';
-  document.querySelectorAll('#filter button').forEach(b => b.classList.toggle('on', b.dataset.filter === cur.filter));
-  ({dia: renderDay, plano: renderPlan, evolucao: renderProgress, alimentos: renderFoods, ajustes: renderSettings})[cur.tab]();
+  if (cur.area === 'hoje') return renderHome();
+  if (cur.area === 'ajustes') return renderSettings();
+  ({dia: renderDay, plano: renderPlan, evolucao: renderProgress, alimentos: renderFoods, avaliacoes: renderAssess})[cur.tab]();
 }
 
-const hasDiet = d => !!d && (dayHasFood(d) || d.w != null || d.bfN != null || d.bfS != null);
+const hasDiet = d => !!d && dayHasFood(d);
+const hasBody = d => !!d && (d.w != null || d.wN != null || d.bfN != null || d.bfS != null);
 const hasTraining = d => !!d && (d.gym === true || (d.cardio || []).length > 0);
 
 /* ---------- calendário ---------- */
@@ -211,15 +257,15 @@ function drawCalendar() {
   for (let d = 1; d <= nDays; d++) {
     const ds = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const day = S.days[ds];
-    const dd = cur.filter !== 'treino' && hasDiet(day), tt = cur.filter !== 'dieta' && hasTraining(day);
+    const dd = cur.area === 'alim' ? hasDiet(day) : cur.area === 'corpo' ? hasBody(day) : false, tt = cur.area === 'treino' && hasTraining(day);
     if (dd) nD++; if (tt) nT++;
     cells += `<button class="cd ${dd ? 'diet' : ''} ${ds === cur.date ? 'sel' : ''} ${ds === t ? 'today' : ''}" data-action="cal-pick" data-d="${ds}">${d}${tt ? '<i></i>' : ''}</button>`;
   }
   openSheet(`<div class="cal-head"><button class="icon-btn" data-action="cal-nav" data-n="-1" aria-label="Mês anterior">‹</button>
     <h2>${MES[mo - 1]} ${y}</h2><button class="icon-btn" data-action="cal-nav" data-n="1" aria-label="Próximo mês">›</button></div>
     <div class="month">${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map(x => `<span class="h">${x}</span>`).join('')}${cells}</div>
-    <div class="legend" style="margin-top:12px">${cur.filter !== 'treino' ? '<span><i class="lg-diet"></i>dieta registrada</span>' : ''}${cur.filter !== 'dieta' ? '<span><i class="lg-train"></i>treino</span>' : ''}</div>
-    <div class="small muted">${cur.filter !== 'treino' ? `${nD} ${nD === 1 ? 'dia' : 'dias'} com dieta` : ''}${cur.filter === 'all' ? ' · ' : ''}${cur.filter !== 'dieta' ? `${nT} ${nT === 1 ? 'dia' : 'dias'} com treino` : ''} neste mês</div>
+    <div class="legend" style="margin-top:12px">${cur.area === 'treino' ? '<span><i class="lg-train"></i>treinou</span>' : `<span><i class="lg-diet"></i>${cur.area === 'corpo' ? 'medida registrada' : 'dieta registrada'}</span>`}</div>
+    <div class="small muted">${cur.area === 'treino' ? `${nT} ${nT === 1 ? 'dia' : 'dias'} com treino` : `${nD} ${nD === 1 ? 'dia' : 'dias'} com ${cur.area === 'corpo' ? 'medida' : 'dieta'}`} neste mês</div>
     <div class="row" style="margin-top:12px"><button class="btn" data-action="close-sheet">Fechar</button><div class="spacer"></div><button class="btn soft" data-action="cal-pick" data-d="${t}">Ir para hoje</button></div>`);
 }
 
@@ -249,7 +295,7 @@ function pbar(label, val, target, unit, key, round, compact) {
     <div class="pb-t"><span style="width:${Math.min(pct, SCALE) / SCALE * 100}%"></span><i style="left:${100 / SCALE * 100}%"></i></div></div>`;
 }
 function renderDay() {
-  const showD = cur.filter !== 'treino', showT = cur.filter !== 'dieta';
+  const showD = cur.area === 'alim', showT = cur.area === 'treino', showC = cur.area === 'corpo';
   const date = cur.date;
   const day = getDay(date);
   const tot = dayTotal(day);
@@ -301,6 +347,16 @@ function renderDay() {
       rows.push(e ? {e, it} : {it});
     }
     for (const e of items) if (!planItems.some(it => it.id === e.pl)) rows.push({e});
+    const fr = freeOf(day, m.id);
+    if (fr) {
+      const fm = freeM(fr);
+      html += `<section class="meal"><div class="meal-title"><h2>${esc(m.name)}</h2><span class="chip-s over">refeição livre</span></div>
+        <div class="food done free-card"><div class="food-main" data-action="free-meal" data-meal="${m.id}"><b>Refeição livre</b><div class="food-q">${esc(fr.desc)}</div>
+        <div class="food-m">${freePending(fr) ? '<span class="pend">macros pendentes</span>' : `${fmt0(fm.k)} kcal · P ${fmt1(fm.p)} · C ${fmt1(fm.c)} · G ${fmt1(fm.g)}`}</div></div></div>
+        ${items.map(e => { const em = entryMacros(e); return `<div class="food done"><div class="food-main" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}"><b>${esc(e.n)}</b><div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div></div><button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar">✓</button></div>`; }).join('')}
+        <div class="meal-actions"><button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button></div></section>`;
+      continue;
+    }
     html += `<section class="meal">
       <div class="meal-title"><h2>${esc(m.name)}</h2>${pt.k ? statusChip(mt.k, pt.k, ' kcal', true) : (items.length ? `<span class="chip-s">${fmt0(mt.k)} kcal</span>` : '')}</div>
       ${pt.k ? `<div class="card meal-bars">
@@ -338,19 +394,25 @@ function renderDay() {
       <div class="meal-actions">
         ${pending.length > 1 ? `<button class="btn green sm" data-action="eat-all" data-meal="${m.id}">✓ Comi tudo</button>` : ''}
         <button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button>
+        <button class="btn sm" data-action="free-meal" data-meal="${m.id}">Refeição livre</button>
       </div>
     </section>`;
   }
 
   // Corpo
-  if (showD) html += `<div class="section-title">Corpo</div>
+  if (showC) html += `<section class="card">
+    <h2>Minha medição <span class="sub">minha balança e minhas dobras</span></h2>
+    <div class="grid2">
+      <div class="field"><label for="f-w">Peso (kg)</label><input class="input" id="f-w" inputmode="decimal" data-field="w" value="${dec(day.w)}" placeholder="—"></div>
+      <div class="field"><label for="f-fs">% gordura</label><input class="input" id="f-fs" inputmode="decimal" data-field="bfS" value="${dec(day.bfS)}" placeholder="—"></div>
+    </div></section>
   <section class="card">
-    <div class="grid3">
-      <div class="field"><label for="f-w">Peso (kg)</label><input class="input" id="f-w" inputmode="decimal" data-field="w" value="${dec(day.w)}" placeholder="${weightFor(date) ? fmt1(weightFor(date).w) : '—'}"></div>
-      <div class="field"><label for="f-fn">% gordura nutri</label><input class="input" id="f-fn" inputmode="decimal" data-field="bfN" value="${dec(day.bfN)}" placeholder="—"></div>
-      <div class="field"><label for="f-fs">% gordura eu</label><input class="input" id="f-fs" inputmode="decimal" data-field="bfS" value="${dec(day.bfS)}" placeholder="—"></div>
+    <h2>Nutricionista <span class="sub">balança e avaliação dele</span></h2>
+    <div class="grid2">
+      <div class="field"><label for="f-wn">Peso (kg)</label><input class="input" id="f-wn" inputmode="decimal" data-field="wN" value="${dec(day.wN)}" placeholder="—"></div>
+      <div class="field"><label for="f-fn">% gordura</label><input class="input" id="f-fn" inputmode="decimal" data-field="bfN" value="${dec(day.bfN)}" placeholder="—"></div>
     </div>
-    <div class="small muted" style="margin-top:8px">Os dois percentuais são independentes: preencha um, o outro ou os dois.</div>
+    <div class="small muted" style="margin-top:8px">Cada fonte tem sua própria evolução. A avaliação completa fica na aba Avaliações.</div>
   </section>`;
 
   // Treino
@@ -717,50 +779,335 @@ function trainingCalendar(weeks = 8) {
   return html + '</div><div class="legend" style="margin-top:8px"><span><i style="background:var(--prot);height:10px;width:10px;border-radius:3px"></i>musculação</span><span><i style="background:var(--carb);height:6px;width:6px;border-radius:50%"></i>aeróbico</span></div>';
 }
 
+/* ---------- relatórios ---------- */
+const mealTime = m => { const x = m.name.match(/(\d{1,2}):(\d{2})/); return x ? +x[1] * 60 + +x[2] : null; };
+const freeCount = (from, to) => Object.keys(S.days).filter(d => d >= from && d <= to).reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0);
+const planDayTotal = () => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id)), ZERO);
+const lastSelfWeigh = () => Object.keys(S.days).filter(d => S.days[d].w != null && d <= todayISO()).sort().pop() || null;
+
+// barras de kcal por dia, com linha da média e do plano
+function kcalBars(n) {
+  const end = todayISO();
+  const days = [];
+  for (let i = n - 1; i >= 0; i--) days.push(addDays(end, -i));
+  const vals = days.map(d => { const x = S.days[d]; return {d, v: x && dayHasFood(x) ? dayTotal(x).k : null, free: !!(x && Object.keys(x.free || {}).length)}; });
+  const got = vals.filter(v => v.v != null);
+  if (!got.length) return '<div class="empty">Marque as refeições no Diário para ver as calorias aqui.</div>';
+  const avg = got.reduce((s, v) => s + v.v, 0) / got.length;
+  const plan = planDayTotal().k;
+  const W = 380, H = 170, L = 38, R = 8, T = 18, B = 22;
+  const maxV = Math.max(plan * 1.25 || 0, ...got.map(v => v.v)) * 1.08;
+  const bw = (W - L - R) / n;
+  const sy = v => T + (1 - v / maxV) * (H - T - B);
+  const step = maxV > 3000 ? 1000 : 500;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Calorias por dia"><g class="grid axis">`;
+  for (let v = 0; v <= maxV; v += step) s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${L - 5}" y="${sy(v) + 4}" text-anchor="end">${fmt0(v)}</text>`;
+  s += '</g>';
+  vals.forEach((v, i) => {
+    const cx = L + i * bw + bw / 2;
+    if (n <= 14) s += `<text class="axis-t" x="${cx}" y="${H - 6}" text-anchor="middle">${n <= 7 ? WEEKDAYS[parseISO(v.d).getDay()] : parseISO(v.d).getDate()}</text>`;
+    if (v.v == null) return;
+    const w = Math.max(3, Math.min(30, bw - 4)), h = Math.max(2, sy(0) - sy(v.v));
+    const st = plan ? status(v.v, plan).cls : 'ok';
+    s += `<rect class="kb ${st}" x="${cx - w / 2}" y="${sy(0) - h}" width="${w}" height="${h}" rx="${Math.min(4, w / 2)}" data-action="goto-day" data-d="${v.d}"><title>${shortDate(v.d)}: ${fmt0(v.v)} kcal${v.free ? ' (refeição livre)' : ''}</title></rect>`;
+    if (n <= 7) s += `<text class="lbl" x="${cx}" y="${sy(0) - h - 4}" text-anchor="middle">${fmt0(v.v)}${v.free ? '*' : ''}</text>`;
+  });
+  if (plan) s += `<g class="ref"><line x1="${L}" x2="${W - R}" y1="${sy(plan)}" y2="${sy(plan)}"/></g>`;
+  s += `<line class="avg" x1="${L}" x2="${W - R}" y1="${sy(avg)}" y2="${sy(avg)}"/>`;
+  if (n > 14) s += `<g class="axis"><text x="${L}" y="${H - 5}">${shortDate(days[0])}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${shortDate(days[n - 1])}</text></g>`;
+  s += '</svg>';
+  return `<div class="kpis"><div><b>${fmt0(avg)}</b><span>kcal/dia em média (${got.length} ${got.length === 1 ? 'dia' : 'dias'})</span></div>${plan ? `<div><b>${fmt0(plan)}</b><span>kcal do plano</span></div>` : ''}</div>
+    <div class="chart">${s}</div>
+    <div class="legend" style="margin-top:6px"><span><i class="lg-avg"></i>média</span>${plan ? '<span><i class="lg-plan"></i>plano</span>' : ''}<span><i class="lg-ok"></i>±10% do plano</span><span><i class="lg-over"></i>acima</span><span><i class="lg-under"></i>abaixo</span></div>
+    ${vals.some(v => v.free) ? '<div class="small muted">* dia com refeição livre</div>' : ''}`;
+}
+
+function weightChart(id, start, empty) {
+  return lineChart(id, [
+    {name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('wN', start)},
+    {name: 'Eu', color: 'var(--series-2)', pts: seriesOf('w', start)},
+  ], {unit: '', label: 'Peso ao longo do tempo', empty});
+}
+
+/* ---------- Hoje ---------- */
+function renderHome() {
+  const t = todayISO(), day = getDay(t), tot = dayTotal(day);
+  const plan = planDayTotal(), pg = proteinGoal(t);
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const pt = plannedTraining(t);
+  const remind = [];
+
+  // refeições atrasadas
+  const late = S.settings.meals.filter(m => { const mt = mealTime(m); return mt != null && nowMin > mt + 60 && !(day.meals[m.id] || []).length && !freeOf(day, m.id); });
+  if (late.length) remind.push(['warn', `${late.length === 1 ? esc(late[0].name.replace(/^.*?·\s*/, '')) + ' ainda sem registro' : late.length + ' refeições já passaram e estão sem registro'}`, 'go', 'alim', 'dia', 'Marcar']);
+  // treino
+  if (pt?.label && day.gym == null && nowMin >= 17 * 60) remind.push(['warn', `Treino de ${esc(pt.label)} ainda não marcado`]);
+  // proteína à noite
+  if (pg && nowMin >= 18 * 60 && tot.p < pg.goal * 0.6) remind.push(['warn', `Proteína em ${r0(tot.p / pg.goal * 100)}% da meta. Faltam ${fmt0(pg.goal - tot.p)} g`]);
+  // ontem
+  const y = getDay(addDays(t, -1));
+  if (!dayHasFood(y) && Object.keys(S.days).some(d => d < t && dayHasFood(S.days[d]))) remind.push(['soft', 'Ontem ficou sem registro de dieta', 'goto-day', addDays(t, -1), '', 'Abrir']);
+  // pesagem
+  const lw = lastSelfWeigh();
+  const lwDays = lw ? daysBetween(lw, t) : null;
+  if (lw == null || lwDays >= 7) remind.push(['soft', lw ? `Sua última pesagem foi há ${lwDays} dias` : 'Você ainda não registrou seu peso']);
+  // refeições livres da semana
+  const [monday, sunday] = weekOf(t);
+  const freeWeek = freeCount(monday, sunday), freeMax = S.settings.freeMax || 2;
+  if (freeWeek > freeMax) remind.push(['warn', `${freeWeek} refeições livres nesta semana (limite ${freeMax})`]);
+  const nPend = pendingFree().length;
+  if (nPend) remind.push(['soft', `${nPend} ${nPend === 1 ? 'refeição livre' : 'refeições livres'} com macros pendentes`]);
+  const water = day.water || 0, wGoal = S.settings.water || 3000;
+
+  // próxima refeição: a primeira com itens pendentes
+  const next = S.settings.meals.find(m => {
+    if (freeOf(day, m.id)) return false;
+    const its = (S.plan.meals[m.id] || []).filter(it => it.opts[0] && food(it.opts[0].f));
+    const done = day.meals[m.id] || [];
+    return its.length ? its.some(it => !done.some(e => e.pl === it.id)) : !done.length;
+  });
+  const nextHtml = next ? (() => {
+    const its = (S.plan.meals[next.id] || []).filter(it => it.opts[0] && food(it.opts[0].f));
+    const done = day.meals[next.id] || [];
+    const pend = its.filter(it => !done.some(e => e.pl === it.id));
+    const pk = planMealTotal(next.id).k;
+    return `<div class="next">
+      <div class="eyebrow">Próxima refeição</div>
+      <div class="next-h"><b>${esc(next.name)}</b>${pk ? `<span class="muted small">${fmt0(pk)} kcal no plano</span>` : ''}</div>
+      ${pend.length ? `<div class="small muted">${pend.map(it => { const f = food(it.opts[0].f); return `${esc(f.n)} ${fmt0(it.opts[0].q)} g`; }).join(' · ')}</div>` : ''}
+      <div class="row wrap" style="margin-top:10px">
+        ${pend.length ? `<button class="btn green sm" data-action="eat-all" data-meal="${next.id}">✓ Comi tudo</button>` : ''}
+        <button class="btn soft sm" data-action="go" data-area="alim" data-sub="dia">Abrir / trocar</button>
+        <button class="btn sm" data-action="free-meal" data-meal="${next.id}">Refeição livre</button>
+      </div></div>`;
+  })() : `<div class="next"><div class="eyebrow">Refeições</div><b>Todas as refeições de hoje registradas ✓</b></div>`;
+
+  // treino de hoje
+  const cardio = day.cardio || [];
+  const cmin = cardio.reduce((s, c) => s + (c.min || 0), 0);
+  let trainHead;
+  if (!pt) trainHead = `<h2>Treinou hoje?</h2>`;
+  else if (!pt.label) trainHead = `<h2>Dia de descanso <span class="sub">${pt.deload ? 'semana de deload' : 'recupera, come bem e dorme'}</span></h2>`;
+  else trainHead = `<h2>Hoje: ${esc(pt.label)} <span class="sub">${pt.deload ? 'deload: 60–70% da carga, metade das séries' : 'previsto'}</span></h2>`;
+
+  const s7 = (() => { let gym = 0, cm = 0, pS = 0, pN = 0; for (let i = 0; i < 7; i++) { const d = S.days[addDays(t, -i)]; if (!d) continue; if (d.gym) gym++; cm += (d.cardio || []).reduce((s, c) => s + c.min, 0); if (dayHasFood(d)) { pS += dayTotal(d).p; pN++; } } return {gym, cm, p: pN ? pS / pN : null}; })();
+
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Hoje</div><h1>${esc(prettyDate(t).replace(/^Hoje · /, ''))}</h1></div>
+  ${remind.length ? `<section class="reminders">${remind.map(([cls, txt, act, a1, a2, lab]) => `<div class="rem ${cls}"><span>${cls === 'warn' ? '!' : '•'}</span><div>${txt}</div>${act ? `<button class="btn sm" data-action="${act}" ${act === 'go' ? `data-area="${a1}" data-sub="${a2}"` : `data-d="${a1}"`}>${lab}</button>` : ''}</div>`).join('')}</section>` : `<section class="reminders"><div class="rem ok"><span>✓</span><div>Tudo em dia por enquanto.</div></div></section>`}
+
+  <section class="card">
+    <div class="summary-top"><div><div class="eyebrow">Alimentação</div><div class="hero">${fmt0(tot.k)}<small>${plan.k ? `/ ${fmt0(plan.k)} kcal` : 'kcal'}</small></div></div><div class="spacer"></div>${plan.k ? statusChip(tot.k, plan.k, ' kcal', true) : ''}</div>
+    <div class="pbs">${pbar('Calorias', tot.k, plan.k, ' kcal', 'k', true, true)}${pg ? pbar(`Proteína (meta ${fmt1(S.settings.ppk)} g/kg)`, tot.p, pg.goal, ' g', 'p', true, true) : ''}</div>
+    ${nextHtml}
+  </section>
+
+  <section class="card">
+    ${trainHead}
+    <div class="row wrap">
+      <div class="seg" role="group" aria-label="Treinou musculação?">
+        <button class="${day.gym === true ? 'on yes' : ''}" data-action="gym" data-v="1">${pt && !pt.label ? 'Treinei mesmo assim' : 'Treinei'}</button>
+        <button class="${day.gym === false ? 'on' : ''}" data-action="gym" data-v="0">${pt && !pt.label ? 'Descansei' : 'Não treinei'}</button>
+      </div>
+      ${cmin ? `<span class="chip-s ok">aeróbico ${cmin} min</span>` : ''}
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input class="input" id="c-type" list="cardio-types" placeholder="Aeróbico (ex.: esteira)" style="flex:2">
+      <input class="input" id="c-min" inputmode="numeric" placeholder="min" style="flex:1;min-width:60px">
+      <button class="btn primary" data-action="add-cardio">+</button>
+    </div>
+    <datalist id="cardio-types">${cardioTypes().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+  </section>
+
+  <section class="card">
+    <h2>Água <span class="sub">${fmt1(water / 1000)} de ${fmt1(wGoal / 1000)} L</span></h2>
+    <div class="bar ${water >= wGoal ? 'done' : ''}"><span style="width:${Math.min(100, water / wGoal * 100)}%"></span></div>
+    <div class="row" style="margin-top:10px">${[250, 500, 750].map(ml => `<button class="btn soft sm" data-action="water" data-ml="${ml}">+${ml} ml</button>`).join('')}<div class="spacer"></div>${water ? '<button class="btn sm" data-action="water" data-ml="-250" aria-label="Tirar 250 ml">−</button>' : ''}</div>
+  </section>
+
+  <section class="card">
+    <h2>Peso <span class="sub">minha balança · 1x por semana</span></h2>
+    <div class="row"><input class="input" id="h-w" inputmode="decimal" data-field="w" value="${dec(day.w)}" placeholder="kg" style="max-width:120px">
+    <div class="small muted">${lw && lw !== t ? `Última: ${dec(S.days[lw].w)} kg em ${shortDate(lw)}` : ''}</div></div>
+  </section>
+
+  <div class="section-title">Relatório da semana</div>
+  <section class="card"><h2>Calorias por dia <span class="sub">últimos 7 dias</span></h2>${kcalBars(7)}</section>
+  <section class="card"><div class="stats">
+    <div class="stat"><b>${s7.p != null ? fmt0(s7.p) + ' g' : '—'}</b><span>proteína média/dia${pg ? ` (meta ${fmt0(pg.goal)} g)` : ''}</span></div>
+    <div class="stat"><b>${s7.gym}</b><span>treinos de musculação em 7 dias</span></div>
+    <div class="stat ${freeWeek > freeMax ? 'over' : ''}"><b>${freeWeek}/${freeMax}</b><span>refeições livres nesta semana</span></div>
+  </div>${s7.cm ? `<div class="small muted" style="margin-top:8px">${s7.cm} min de aeróbico nos últimos 7 dias</div>` : ''}</section>
+  <section class="card"><h2>Evolução do peso <span class="sub">últimos 6 meses · kg</span></h2>${weightChart('hw', addDays(t, -182), 'Registre seu peso acima ou em Corpo.')}</section>
+  ${pendingFreeCard()}
+  ${monthCard()}`;
+  bindCharts();
+}
+
+/* ---------- refeição livre ---------- */
+function freeMealSheet(mid) {
+  const f = freeOf(getDay(cur.date), mid);
+  const m = S.settings.meals.find(x => x.id === mid);
+  const wk = weekOf(cur.date), used = freeCount(wk[0], wk[1]) - (f ? 1 : 0), max = S.settings.freeMax || 2;
+  sheetCtx = {mealId: mid};
+  openSheet(`<h2>Refeição livre</h2>
+    <div class="small muted" style="margin-bottom:10px">${esc(m ? m.name : '')} · ${esc(prettyDate(cur.date))}. Escreva o que comeu, com quantidade se souber. Os macros podem ficar pendentes: depois eu calculo a partir do texto.</div>
+    ${used >= max ? `<div class="rem warn" style="margin-bottom:10px"><span>!</span><div>Já ${used === 1 ? 'teve 1 refeição livre' : `foram ${used} refeições livres`} nesta semana. O limite combinado é ${max}.</div></div>` : `<div class="small muted" style="margin-bottom:10px">Esta será a ${used + 1}ª de ${max} da semana.</div>`}
+    <div class="field"><label for="free-desc">O que foi</label><textarea class="input" id="free-desc" rows="3" placeholder="ex.: 3 fatias de pizza de calabresa, 1 lata de Coca Zero">${esc(f?.desc || '')}</textarea></div>
+    <h3>Macros <span class="muted">(opcional, se ficar vazio fica pendente)</span></h3>
+    <div class="grid4">${[['k', 'kcal'], ['p', 'Prot. g'], ['c', 'Carb. g'], ['g', 'Gord. g']].map(([k, l]) => `<div class="field"><label for="free-${k}">${l}</label><input class="input" id="free-${k}" inputmode="decimal" value="${f?.[k] ? dec(f[k]) : ''}"></div>`).join('')}</div>
+    <div class="row" style="margin-top:14px">${f ? '<button class="btn danger" data-action="del-free">Remover</button>' : ''}<div class="spacer"></div><button class="btn" data-action="close-sheet">Cancelar</button><button class="btn primary" data-action="save-free">Salvar</button></div>`);
+}
+const weekOf = d => { const mon = addDays(d, -((parseISO(d).getDay() + 6) % 7)); return [mon, addDays(mon, 6)]; };
+function pendingFree() {
+  const out = [];
+  for (const d of Object.keys(S.days).sort()) for (const [mid, f] of Object.entries(S.days[d].free || {})) {
+    if (!freePending(f)) continue;
+    const m = S.settings.meals.find(x => x.id === mid);
+    out.push({d, mid, f, meal: m ? m.name.replace(/^.*?·\s*/, '') : 'Refeição'});
+  }
+  return out;
+}
+function pendingFreeCard() {
+  const pf = pendingFree();
+  if (!pf.length) return '';
+  return `<section class="card"><h2>Macros pendentes <span class="sub">refeições livres</span></h2>
+    ${pf.map(x => `<div class="free-row" data-action="edit-free" data-d="${x.d}" data-meal="${x.mid}"><b>${shortDate(x.d)} · ${esc(x.meal)}</b><div class="small muted">${esc(x.f.desc)}</div></div>`).join('')}
+    <div class="row" style="margin-top:10px"><button class="btn soft sm" data-action="copy-free">Copiar para me mandar</button></div>
+    <div class="small muted" style="margin-top:6px">Toque numa refeição para digitar os macros quando eu calcular.</div></section>`;
+}
+
+// resumo do mês (atual e anterior)
+function monthStats(ym) {
+  const ds = Object.keys(S.days).filter(d => d.startsWith(ym) && d <= todayISO());
+  const food = ds.filter(d => dayHasFood(S.days[d]));
+  const avg = f => food.length ? food.reduce((s, d) => s + dayTotal(S.days[d])[f], 0) / food.length : null;
+  const hit = food.filter(d => { const pg = proteinGoal(d); return pg && dayTotal(S.days[d]).p >= pg.goal; }).length;
+  const ws = ds.filter(d => S.days[d].w != null || S.days[d].wN != null).sort();
+  const wOf = d => S.days[d].wN ?? S.days[d].w;
+  return {food: food.length, k: avg('k'), p: avg('p'), hit, gym: ds.filter(d => S.days[d].gym).length,
+    cm: ds.reduce((s, d) => s + (S.days[d].cardio || []).reduce((a, c) => a + c.min, 0), 0),
+    free: ds.reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0),
+    w: ws.length ? wOf(ws[ws.length - 1]) : null};
+}
+function monthCard() {
+  const t = todayISO(), ym = t.slice(0, 7);
+  const pd = parseISO(t); pd.setDate(1); pd.setMonth(pd.getMonth() - 1);
+  const pym = iso(pd).slice(0, 7);
+  const a = monthStats(ym), b = monthStats(pym);
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const nm = s => MES[+s.slice(5) - 1] + '/' + s.slice(2, 4);
+  const v = (x, f = fmt0, u = '') => x == null ? '—' : f(x) + u;
+  const rows = [
+    ['Dias com dieta registrada', v(a.food), v(b.food)],
+    ['kcal média/dia', v(a.k), v(b.k)],
+    ['Proteína média/dia', v(a.p, fmt0, ' g'), v(b.p, fmt0, ' g')],
+    ['Dias com meta de proteína', a.food ? `${a.hit}/${a.food}` : '—', b.food ? `${b.hit}/${b.food}` : '—'],
+    ['Treinos de musculação', v(a.gym), v(b.gym)],
+    ['Aeróbico', a.cm ? a.cm + ' min' : '—', b.cm ? b.cm + ' min' : '—'],
+    ['Refeições livres', v(a.free), v(b.free)],
+    ['Peso mais recente', v(a.w, fmt1, ' kg'), v(b.w, fmt1, ' kg')],
+  ];
+  return `<section class="card"><h2>Resumo do mês</h2><div class="hist-wrap"><table class="hist"><thead><tr><th></th><th>${nm(ym)}</th><th>${nm(pym)}</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td><td class="muted">${r[2]}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
+/* ---------- Evolução por área ---------- */
 function renderProgress() {
   const start = rangeStart();
-  const wSeries = seriesOf('w', start);
-  const fN = seriesOf('bfN', start), fS = seriesOf('bfS', start);
-  // resumo de treino: últimos 7 e 28 dias
   const t = todayISO();
-  const span = n => { let gym = 0, cmin = 0; for (let i = 0; i < n; i++) { const d = S.days[addDays(t, -i)]; if (d?.gym) gym++; cmin += (d?.cardio || []).reduce((s, c) => s + c.min, 0); } return {gym, cmin}; };
-  const s7 = span(7), s28 = span(28);
-  let avgP = null; { const ds = []; for (let i = 0; i < 7; i++) { const d = S.days[addDays(t, -i)]; if (d && dayHasFood(d)) ds.push(dayTotal(d)); } if (ds.length) avgP = {p: ds.reduce((s, x) => s + x.p, 0) / ds.length, k: ds.reduce((s, x) => s + x.k, 0) / ds.length, n: ds.length}; }
-
   const rangeBtns = [[30, '30 dias'], [90, '90 dias'], [365, '1 ano'], [0, 'Tudo']].map(([v, l]) => `<button class="${cur.range === v ? 'on' : ''}" data-action="range" data-v="${v}">${l}</button>`).join('');
-  const showD = cur.filter !== 'treino', showT = cur.filter !== 'dieta';
-  let html = `<div class="range">${rangeBtns}</div>
-  <section class="card"><h2>Últimos 7 dias</h2><div class="stats">
-    ${showT ? `<div class="stat"><b>${s7.gym}</b><span>treinos de musculação</span></div>
-    <div class="stat"><b>${s7.cmin}</b><span>min de aeróbico</span></div>` : ''}
-    ${showD ? `<div class="stat"><b>${avgP ? fmt0(avgP.p) + ' g' : '—'}</b><span>proteína média/dia${avgP ? ` (${avgP.n} d)` : ''}</span></div>
-    ${!showT ? `<div class="stat"><b>${avgP ? fmt0(avgP.k) : '—'}</b><span>kcal média/dia</span></div>` : ''}` : ''}
-  </div>${showT ? `<div class="small muted" style="margin-top:8px">Últimos 28 dias: ${s28.gym} treinos · ${s28.cmin} min de aeróbico</div>` : ''}</section>`;
-  if (showD) html += `
-  <section class="card"><h2>Peso <span class="sub">kg</span></h2>${lineChart('w', [{name: 'Peso', color: 'var(--series-1)', pts: wSeries}], {unit: '', label: 'Peso ao longo do tempo', empty: 'Registre o peso na aba Dia.'})}</section>
-  <section class="card"><h2>Gordura corporal <span class="sub">%</span></h2>${lineChart('bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: fN}, {name: 'Eu mesmo', color: 'var(--series-2)', pts: fS}], {unit: '%', label: 'Percentual de gordura', empty: 'Registre o % de gordura na aba Dia.', minPad: 0.3})}</section>
-  <section class="card"><h2>Proteína vs. meta <span class="sub">por dia</span></h2>${proteinBars(cur.range ? start : addDays(t, -59))}</section>
-`;
-  if (showT) html += `<section class="card"><h2>Treinos <span class="sub">últimas 8 semanas</span></h2>${trainingCalendar()}</section>`;
-  html += `
-  <section class="card"><h2>Histórico <span class="sub">toque para abrir o dia</span></h2>${historyTable(start)}</section>`;
+  let html = `<div class="range">${rangeBtns}</div>`;
+  const nDays = cur.range ? Math.min(cur.range, 60) : 60;
+  if (cur.area === 'alim') {
+    const ds = []; for (let i = 0; i < nDays; i++) { const d = S.days[addDays(t, -i)]; if (d && dayHasFood(d)) ds.push(addDays(t, -i)); }
+    const hit = ds.filter(d => { const pg = proteinGoal(d); return pg && dayTotal(S.days[d]).p >= pg.goal; }).length;
+    const avg = f => ds.length ? ds.reduce((s, d) => s + dayTotal(S.days[d])[f], 0) / ds.length : null;
+    html += `<section class="card"><h2>Resumo <span class="sub">últimos ${nDays} dias</span></h2><div class="stats">
+      <div class="stat"><b>${avg('k') != null ? fmt0(avg('k')) : '—'}</b><span>kcal média/dia</span></div>
+      <div class="stat"><b>${avg('p') != null ? fmt0(avg('p')) + ' g' : '—'}</b><span>proteína média/dia</span></div>
+      <div class="stat"><b>${ds.length ? `${hit}/${ds.length}` : '—'}</b><span>dias com a meta de proteína</span></div></div>
+      <div class="small muted" style="margin-top:8px">${freeCount(addDays(t, -nDays + 1), t)} refeições livres no período</div></section>
+    <section class="card"><h2>Calorias por dia <span class="sub">últimos ${nDays} dias</span></h2>${kcalBars(nDays)}</section>
+    <section class="card"><h2>Proteína vs. meta <span class="sub">por dia</span></h2>${proteinBars(addDays(t, -nDays + 1))}</section>`;
+  } else if (cur.area === 'treino') {
+    const span = n => { let gym = 0, cm = 0; for (let i = 0; i < n; i++) { const d = S.days[addDays(t, -i)]; if (d?.gym) gym++; cm += (d?.cardio || []).reduce((s, c) => s + c.min, 0); } return {gym, cm}; };
+    const s7 = span(7), s28 = span(28);
+    html += `<section class="card"><h2>Resumo</h2><div class="stats">
+      <div class="stat"><b>${s7.gym}</b><span>musculação em 7 dias</span></div>
+      <div class="stat"><b>${s28.gym}</b><span>musculação em 28 dias</span></div>
+      <div class="stat"><b>${s7.cm}</b><span>min de aeróbico em 7 dias</span></div></div></section>
+    <section class="card"><h2>Treinos <span class="sub">últimas 8 semanas</span></h2>${trainingCalendar()}</section>`;
+  } else {
+    html += `<section class="card"><h2>Peso <span class="sub">kg</span></h2>${weightChart('w', start, 'Registre o peso em Medidas.')}</section>
+    <section class="card"><h2>Gordura corporal <span class="sub">%</span></h2>${lineChart('bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Eu (JP7)', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Registre o % de gordura em Medidas.', minPad: 0.3})}
+    <div class="small muted" style="margin-top:6px">Cada série é uma fonte diferente (balança e protocolo). Compare cada linha com ela mesma.</div></section>`;
+  }
+  html += `<section class="card"><h2>Histórico <span class="sub">toque para abrir o dia</span></h2>${historyTable(start)}</section>`;
   view.innerHTML = html;
   bindCharts();
 }
 
 function historyTable(start) {
-  const ds = Object.keys(S.days).filter(d => d >= start && d <= todayISO()).sort().reverse().filter(d => {
-    const x = S.days[d]; return dayHasFood(x) || x.w || x.bfN || x.bfS || x.gym != null || (x.cardio || []).length;
-  }).slice(0, 120);
-  if (!ds.length) return '<div class="empty">Nada registrado ainda.</div>';
-  const sd = cur.filter !== 'treino', st = cur.filter !== 'dieta';
-  const rows = ds.filter(d => cur.filter === 'all' || (sd ? hasDiet(S.days[d]) : hasTraining(S.days[d])));
-  if (!rows.length) return '<div class="empty">Nada registrado nesse filtro.</div>';
-  return `<div class="hist-wrap"><table class="hist"><thead><tr><th>Dia</th>${sd ? '<th>kcal</th><th>Prot.</th><th>% meta</th><th>Peso</th>' : ''}${st ? '<th>Musc.</th><th>Aerób.</th>' : ''}</tr></thead><tbody>${rows.map(d => {
-    const x = S.days[d], tot = dayTotal(x), pg = proteinGoal(d), has = dayHasFood(x);
-    const cmin = (x.cardio || []).reduce((s, c) => s + c.min, 0);
-    return `<tr class="click" data-action="goto-day" data-d="${d}"><td>${WEEKDAYS[parseISO(d).getDay()]} ${shortDate(d)}</td>${sd ? `<td>${has ? fmt0(tot.k) : '—'}</td><td>${has ? fmt0(tot.p) : '—'}</td><td>${has && pg ? r0(tot.p / pg.goal * 100) + '%' : '—'}</td><td>${x.w ? fmt1(x.w) : ''}</td>` : ''}${st ? `<td>${x.gym ? (x.gymT ? esc(x.gymT) : '✓') : x.gym === false ? '–' : ''}</td><td>${cmin ? cmin + "'" : ''}</td>` : ''}</tr>`;
+  const A = cur.area;
+  const test = A === 'alim' ? hasDiet : A === 'treino' ? hasTraining : hasBody;
+  const rows = Object.keys(S.days).filter(d => d >= start && d <= todayISO() && test(S.days[d])).sort().reverse().slice(0, 120);
+  if (!rows.length) return '<div class="empty">Nada registrado nesse período.</div>';
+  const head = A === 'alim' ? '<th>kcal</th><th>Prot.</th><th>% meta</th><th>Livre</th>' : A === 'treino' ? '<th>Musc.</th><th>Aeróbico</th>' : '<th>Peso eu</th><th>Peso nutri</th><th>%G eu</th><th>%G nutri</th>';
+  return `<div class="hist-wrap"><table class="hist"><thead><tr><th>Dia</th>${head}</tr></thead><tbody>${rows.map(d => {
+    const x = S.days[d];
+    let cells;
+    if (A === 'alim') { const tot = dayTotal(x), pg = proteinGoal(d); cells = `<td>${fmt0(tot.k)}</td><td>${fmt0(tot.p)}</td><td>${pg ? r0(tot.p / pg.goal * 100) + '%' : '—'}</td><td>${Object.keys(x.free || {}).length ? '✓' : ''}</td>`; }
+    else if (A === 'treino') { const cm = (x.cardio || []).reduce((s, c) => s + c.min, 0); cells = `<td>${x.gym ? (x.gymT ? esc(x.gymT) : '✓') : x.gym === false ? '–' : ''}</td><td>${cm ? cm + ' min' : ''}</td>`; }
+    else cells = ['w', 'wN', 'bfS', 'bfN'].map(f => `<td>${x[f] != null ? fmt1(x[f]) : ''}</td>`).join('');
+    return `<tr class="click" data-action="goto-day" data-d="${d}"><td>${WEEKDAYS[parseISO(d).getDay()]} ${shortDate(d)}${d.slice(0, 4) !== t0y ? '/' + d.slice(2, 4) : ''}</td>${cells}</tr>`;
   }).join('')}</tbody></table></div>`;
+}
+const t0y = String(new Date().getFullYear());
+
+/* ---------- Avaliações do nutricionista ---------- */
+const ASSESS_FIELDS = [
+  ['Análises básicas', [['peso', 'Peso', 'kg'], ['altura', 'Altura', 'cm'], ['imc', 'IMC', ''], ['rcq', 'Relação cintura/quadril', ''], ['gordura', '% gordura', '%'], ['massaGorda', 'Massa gorda', 'kg'], ['massaResidual', 'Massa residual', 'kg'], ['mlg', 'Massa livre de gordura', 'kg'], ['somaDobras', 'Soma das dobras', 'mm'], ['densidade', 'Densidade corporal', '']]],
+  ['Dobras cutâneas (mm)', [['dTricipital', 'Tricipital', ''], ['dAbdominal', 'Abdominal', ''], ['dSubescapular', 'Subescapular', ''], ['dAxilar', 'Axilar média', ''], ['dCoxa', 'Coxa', ''], ['dToracica', 'Torácica', ''], ['dSupra', 'Supra-ilíaca', '']]],
+  ['Circunferências (cm)', [['cCintura', 'Cintura', ''], ['cQuadril', 'Quadril', ''], ['cAbdomen', 'Abdômen', ''], ['cCoxa', 'Coxa', '']]],
+];
+const fmtA = (k, v) => v == null ? '—' : (k === 'densidade' || k === 'rcq') ? String(v).replace('.', ',') : fmt1(v);
+function renderAssess() {
+  const list = [...(S.assess || [])].sort((a, b) => b.data.localeCompare(a.data));
+  const cols = list.slice(0, 4);
+  let html = `<section class="card"><div class="row"><h2 style="margin:0">Avaliações do nutricionista</h2><div class="spacer"></div><button class="btn primary sm" data-action="new-assess">+ Nova</button></div>
+    <div class="small muted" style="margin-top:6px">Toque na data para editar. Peso e % de gordura também vão para a evolução da fonte “Nutricionista”.</div></section>`;
+  if (!cols.length) { view.innerHTML = html + '<div class="empty">Nenhuma avaliação ainda.</div>'; return; }
+  html += `<section class="card"><div class="hist-wrap"><table class="hist assess"><thead><tr><th></th>${cols.map(a => `<th><button class="linkish" data-action="edit-assess" data-d="${a.data}">${shortDateFull(a.data)}</button></th>`).join('')}${cols.length > 1 ? '<th>Δ</th>' : ''}</tr></thead><tbody>`;
+  for (const [g, fs] of ASSESS_FIELDS) {
+    html += `<tr class="grp"><td colspan="${cols.length + 2}">${g}</td></tr>`;
+    for (const [k, lab, u] of fs) {
+      if (!cols.some(a => a.v[k] != null)) continue;
+      const a0 = cols[0].v[k], a1 = cols[1]?.v[k];
+      const dlt = a0 != null && a1 != null ? a0 - a1 : null;
+      html += `<tr><td>${lab}${u ? ` <span class="muted">${u}</span>` : ''}</td>${cols.map(a => `<td>${fmtA(k, a.v[k])}</td>`).join('')}${cols.length > 1 ? `<td class="muted">${dlt == null ? '' : (dlt > 0 ? '+' : dlt < 0 ? '−' : '') + ((k === 'densidade' || k === 'rcq') ? String(Math.round(Math.abs(dlt) * 1000) / 1000).replace('.', ',') : fmt1(Math.abs(dlt)))}</td>` : ''}</tr>`;
+    }
+  }
+  html += '</tbody></table></div></section>';
+  view.innerHTML = html;
+}
+function assessSheet(date) {
+  const a = date ? (S.assess || []).find(x => x.data === date) : null;
+  sheetCtx = {assessDate: date};
+  openSheet(`<h2>${a ? 'Editar avaliação' : 'Nova avaliação'}</h2>
+    <div class="field"><label for="as-date">Data</label><input class="input" type="date" id="as-date" value="${a ? a.data : todayISO()}"></div>
+    ${ASSESS_FIELDS.map(([g, fs]) => `<h3>${g}</h3><div class="grid2">${fs.map(([k, lab, u]) => `<div class="field"><label for="as-${k}">${lab}${u ? ` (${u})` : ''}</label><input class="input" id="as-${k}" data-as="${k}" inputmode="decimal" value="${a && a.v[k] != null ? dec(a.v[k]) : ''}"></div>`).join('')}</div>`).join('')}
+    <div class="row" style="margin-top:14px">${a ? '<button class="btn danger" data-action="del-assess">Remover</button>' : ''}<div class="spacer"></div><button class="btn" data-action="close-sheet">Cancelar</button><button class="btn primary" data-action="save-assess">Salvar</button></div>`);
+}
+function saveAssess() {
+  const data = $('#as-date').value;
+  if (!data) { toast('Informe a data'); return; }
+  const v = {};
+  document.querySelectorAll('[data-as]').forEach(i => { const n = num(i.value); if (n != null) v[i.dataset.as] = n; });
+  if (!Object.keys(v).length) { toast('Preencha pelo menos um valor'); return; }
+  S.assess = (S.assess || []).filter(x => x.data !== data && x.data !== sheetCtx.assessDate);
+  S.assess.push({data, v});
+  editDay(data, d => { if (v.peso != null) d.wN = v.peso; if (v.gordura != null) d.bfN = v.gordura; });
+  closeSheet(); render(); toast('Avaliação salva');
 }
 
 /* ---------- aba Alimentos ---------- */
@@ -782,21 +1129,27 @@ function renderFoods() {
 /* ---------- aba Ajustes ---------- */
 function renderSettings() {
   const st = S.settings;
-  view.innerHTML = `<section class="card"><h2>Meta de proteína</h2>
-    <div class="row"><div class="field"><label for="s-ppk">Gramas por kg de peso</label><input class="input" id="s-ppk" inputmode="decimal" value="${st.ppk}"></div></div>
-    <div class="small muted" style="margin-top:6px">A meta do dia usa o peso mais recente registrado até aquela data.</div></section>
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Ajustes</div><h1>Configurações</h1></div>
+  <div class="section-title">Alimentação</div>
+  <section class="card"><h2>Metas</h2><div class="grid2">
+    <div class="field"><label for="s-ppk">Proteína (g por kg)</label><input class="input" id="s-ppk" inputmode="decimal" value="${dec(st.ppk)}"></div>
+    <div class="field"><label for="s-water">Água por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || 3000}"></div>
+    <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
+    <div class="small muted" style="margin-top:6px">A meta de proteína usa o peso mais recente registrado (o do nutricionista vale mais no mesmo dia).</div></section>
   <section class="card"><h2>Plano do nutricionista</h2>
     <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
     <button class="btn" data-action="reload-plan">Recarregar plano</button></section>
   <section class="card"><h2>Refeições</h2>
     ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
     <button class="linkish" data-action="add-meal">+ Refeição</button></section>
+  <div class="section-title">Treino</div>
   <section class="card"><h2>Divisão de treino</h2>
     <div class="small muted" style="margin-bottom:8px">Aparece como “Previsto” no dia. Deixe vazio nos dias de descanso.</div>
     <div class="grid2">${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="field"><label>${WEEKDAYS[d]}</label><input class="input" data-split="${d}" value="${esc(st.split[d] || '')}" placeholder="descanso"></div>`).join('')}</div>
     <div class="grid2" style="margin-top:10px"><div class="field"><label for="s-start">Vale a partir de</label><input class="input" type="date" id="s-start" value="${st.splitStart || ''}"></div></div>
     <div class="field" style="margin-top:10px"><label for="s-del">Início das semanas de deload (datas separadas por vírgula)</label><textarea class="input" id="s-del" rows="2">${esc((st.deloads || []).map(shortDateFull).join(', '))}</textarea></div>
   </section>
+  <div class="section-title">Dados</div>
   <section class="card"><h2>Backup</h2>
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
@@ -838,6 +1191,7 @@ function importData(text) {
     if (!S.foods[id] || (f.u_ || 0) > (S.foods[id].u_ || 0)) S.foods[id] = f;
   }
   if (inc.plan && (inc.plan.u || 0) > (S.plan.u || 0)) S.plan = inc.plan;
+  for (const x of inc.assess || []) if (!(S.assess ||= []).some(y => y.data === x.data)) S.assess.push(x);
   if (inc.settings && (inc.settings.u || 0) > (S.settings.u || 0)) S.settings = Object.assign(defaultState().settings, inc.settings);
   save();
   toast(`Importado: ${n} dias atualizados`);
@@ -857,10 +1211,10 @@ function toast(msg, undo) {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', ev => {
-  const fBtn = ev.target.closest('#filter button');
-  if (fBtn) { cur.filter = fBtn.dataset.filter; localStorage.setItem('diario-filtro', cur.filter); render(); return; }
-  const tabBtn = ev.target.closest('.tabs button');
-  if (tabBtn) { cur.tab = tabBtn.dataset.tab; window.scrollTo(0, 0); render(); return; }
+  const aBtn = ev.target.closest('#tabs button');
+  if (aBtn) { cur.area = aBtn.dataset.area; localStorage.setItem('diario-area', cur.area); window.scrollTo(0, 0); render(); return; }
+  const sBtn = ev.target.closest('#subtabs button');
+  if (sBtn) { cur.tab = sBtn.dataset.sub; window.scrollTo(0, 0); render(); return; }
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
@@ -871,8 +1225,32 @@ document.addEventListener('click', ev => {
     case 'today': setDate(todayISO()); break;
     case 'open-cal': cur.calMonth = cur.date.slice(0, 7); openCalendar(); break;
     case 'cal-nav': { const [y, m] = cur.calMonth.split('-').map(Number); const d = new Date(y, m - 1 + +el.dataset.n, 1); cur.calMonth = iso(d).slice(0, 7); drawCalendar(); break; }
-    case 'cal-pick': closeSheet(); cur.tab = 'dia'; setDate(el.dataset.d); break;
-    case 'goto-day': cur.tab = 'dia'; window.scrollTo(0, 0); setDate(el.dataset.d); break;
+    case 'cal-pick': closeSheet(); if (cur.area === 'hoje' || cur.area === 'ajustes') cur.area = 'alim'; cur.tab = 'dia'; setDate(el.dataset.d); break;
+    case 'goto-day': if (cur.area === 'hoje' || cur.area === 'ajustes') cur.area = 'alim'; cur.tab = 'dia'; window.scrollTo(0, 0); setDate(el.dataset.d); break;
+    case 'go': cur.area = el.dataset.area; localStorage.setItem('diario-area', cur.area); if (el.dataset.sub) cur.tab = el.dataset.sub; window.scrollTo(0, 0); render(); break;
+    case 'free-meal': freeMealSheet(el.dataset.meal); break;
+    case 'save-free': {
+      const mid = sheetCtx.mealId, desc = $('#free-desc').value.trim();
+      if (!desc) { toast('Escreva o que você comeu'); $('#free-desc').focus(); return; }
+      const v = {desc};
+      for (const f of ['k', 'p', 'c', 'g']) { const n = num($('#free-' + f).value); if (n) v[f] = n; }
+      editDay(date, d => { (d.free ||= {})[mid] = v; });
+      closeSheet(); render(); toast(v.k ? 'Refeição livre registrada' : 'Registrada. Macros ficam pendentes');
+      break;
+    }
+    case 'del-free': { const mid = sheetCtx.mealId; editDay(date, d => { if (d.free) delete d.free[mid]; }); closeSheet(); render(); break; }
+    case 'new-assess': assessSheet(null); break;
+    case 'edit-assess': assessSheet(el.dataset.d); break;
+    case 'save-assess': saveAssess(); break;
+    case 'del-assess': { const d = sheetCtx.assessDate; S.assess = S.assess.filter(a => a.data !== d); save(); closeSheet(); render(); toast('Avaliação removida'); break; }
+    case 'water': { const ml = +el.dataset.ml; editDay(date, d => { d.water = Math.max(0, (d.water || 0) + ml); }); render(); if (ml > 0) toast(`+${ml} ml de água`, () => { editDay(date, d => { d.water = Math.max(0, (d.water || 0) - ml); }); render(); }); break; }
+    case 'copy-free': {
+      const txt = pendingFree().map(x => `${shortDateFull(x.d)} · ${x.meal}: ${x.f.desc}`).join('\n');
+      const done = () => toast('Copiado. Cole na conversa comigo para eu calcular os macros');
+      if (navigator.clipboard) navigator.clipboard.writeText('Refeições livres para calcular os macros:\n' + txt).then(done, () => toast('Não consegui copiar'));
+      break;
+    }
+    case 'edit-free': cur.date = el.dataset.d; freeMealSheet(el.dataset.meal); break;
 
     case 'add-food': {
       const mealId = el.dataset.meal;
@@ -1064,11 +1442,12 @@ document.addEventListener('change', ev => {
     if (f === 'gymT') { editDay(cur.date, d => { d.gymT = t.value; }); return; }
     const v = num(t.value);
     editDay(cur.date, d => { if (v == null) delete d[f]; else d[f] = v; });
-    if (f === 'w') render();
+    if (f === 'w' || f === 'wN') render();
     toast(v == null ? 'Removido' : 'Salvo');
     return;
   }
   if (t.id === 'import-file' && t.files[0]) { t.files[0].text().then(importData); return; }
+  if (t.id === 's-water' || t.id === 's-free') { const v = num(t.value); if (v) { S.settings[t.id === 's-water' ? 'water' : 'freeMax'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 's-ppk') { const v = num(t.value); if (v) { S.settings.ppk = v; S.settings.u = now(); save(); toast('Meta atualizada'); } return; }
   if (t.dataset.mealName != null) { S.settings.meals[+t.dataset.mealName].name = t.value.trim() || 'Refeição'; S.settings.u = now(); save(); return; }
   if (t.dataset.split != null) { S.settings.split[t.dataset.split] = t.value.trim(); S.settings.u = now(); save(); return; }

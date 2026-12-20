@@ -24,20 +24,12 @@
     <button class="icon-btn" data-action="next-day" aria-label="Próximo dia">›</button>
     <button class="today-btn" data-action="today" id="today-btn">Hoje</button>
   </div>
-  <div class="filter" id="filter" role="group" aria-label="Filtrar">
-    <button data-filter="all">Tudo</button><button data-filter="dieta">Dieta</button><button data-filter="treino">Treino</button>
-  </div>
+  <div class="filter" id="subtabs" role="group" aria-label="Seção"></div>
 </header>
 
 <main id="view"></main>
 
-<nav class="tabs" aria-label="Seções">
-  <button data-tab="dia" class="active"><span class="ti">◉</span>Dia</button>
-  <button data-tab="plano"><span class="ti">☰</span>Plano</button>
-  <button data-tab="evolucao"><span class="ti">↗</span>Evolução</button>
-  <button data-tab="alimentos"><span class="ti">✚</span>Alimentos</button>
-  <button data-tab="ajustes"><span class="ti">⚙</span>Ajustes</button>
-</nav>
+<nav class="tabs" id="tabs" aria-label="Áreas"></nav>
 
 <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
 <section class="sheet" id="sheet" role="dialog" aria-modal="true" hidden>
@@ -49,6 +41,7 @@
 
 <script src="foods.js"></script>
 <script src="plano-nutri.js"></script>
+<script src="medidas.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

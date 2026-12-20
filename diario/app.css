@@ -330,3 +330,42 @@ table.hist tr.click { cursor: pointer; }
 }
 .opt.current { border-color: var(--accent-btn); box-shadow: inset 0 0 0 1px var(--accent-btn); }
 .sheet { border-radius: 22px 22px 0 0; }
+
+/* v4: áreas, Hoje, avaliações */
+#subtabs { margin-top: 0; }
+.datebar + #subtabs { margin-top: 8px; }
+.tabs button { font-size: 10.5px; }
+.home-head { padding: calc(env(safe-area-inset-top) + 10px) 4px 8px; }
+.home-head h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
+.reminders { display: grid; gap: 8px; margin-bottom: 12px; }
+.rem { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; font-size: 14px; }
+.rem > span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; flex: none; background: var(--bg); color: var(--muted); }
+.rem > div { flex: 1; }
+.rem.warn { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.rem.warn > span { background: var(--warn-soft); color: var(--warn); }
+.rem.ok > span { background: var(--good-soft); color: var(--good); }
+.next { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.next-h { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; margin-bottom: 2px; }
+.btn.sm { padding: 7px 11px; font-size: 14px; }
+.kpis { display: flex; gap: 18px; margin-bottom: 6px; }
+.kpis b { font-size: 22px; display: block; }
+.kpis span { font-size: 12px; color: var(--muted); }
+.chart rect.kb { fill: var(--accent-btn); cursor: pointer; }
+.chart rect.kb.over { fill: var(--carb); }
+.chart rect.kb.under { fill: #b9dca0; }
+.chart line.avg { stroke: var(--text); stroke-width: 2; }
+.chart .lbl { font-size: 10.5px; fill: var(--muted); }
+.chart .axis-t { font-size: 11px; fill: var(--muted); }
+.legend i.lg-avg { background: var(--text); }
+.legend i.lg-plan { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px); }
+.legend i.lg-ok, .legend i.lg-over, .legend i.lg-under { width: 10px; height: 10px; border-radius: 3px; }
+.legend i.lg-ok { background: var(--accent-btn); } .legend i.lg-over { background: var(--carb); } .legend i.lg-under { background: #b9dca0; }
+.stat.over b { color: var(--warn); }
+.free-row { padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.free-row:first-of-type { border-top: 0; }
+.pend { color: var(--warn); font-weight: 700; }
+.free-card .food-q { white-space: normal; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+table.assess tr.grp td { text-align: left; font-weight: 700; color: var(--accent-strong); padding-top: 14px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+table.assess td:first-child { white-space: normal; }
+table.assess th .linkish { font-weight: 700; color: var(--accent-strong); }
