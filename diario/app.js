@@ -1027,10 +1027,25 @@ function compOptions(def, pend) {
   return out;
 }
 const signed = v => (v >= 0 ? '+' : '−') + fmt0(Math.abs(v));
+// sugestões aceitas que ainda valem: reduções e adições em itens não comidos de refeições que não passaram
+// (o × "não vou comer" tem o próprio ↺ e não entra aqui)
+function liveAdj(date) {
+  const d = S.days[date] || {}, nm = date === todayISO() ? nowMinutes() : -1;
+  const open = S.settings.meals.filter(m => mealTime(m) == null || nm <= mealTime(m) + 60);
+  const adj = [], extra = [];
+  for (const m of open) {
+    for (const it of S.plan.meals[m.id] || []) {
+      const a = (d.adj || {})[it.id];
+      if (a != null && a !== 0 && !((d.meals || {})[m.id] || []).some(e => e.pl === it.id)) adj.push(it.id);
+    }
+    for (const x of ((d.extra || {})[m.id] || [])) extra.push([m.id, x.id]);
+  }
+  return {adj, extra};
+}
 function compHtml(date) {
   const dd = S.days[date] || {};
-  const nAdj = Object.keys(dd.adj || {}).length;
-  const undoAdj = nAdj ? `<button class="linkish small" data-action="unadj-all">Desfazer ${nAdj === 1 ? 'o ajuste' : `os ${nAdj} ajustes`} de hoje</button>` : '';
+  const lv = liveAdj(date), nAdj = lv.adj.length + lv.extra.length;
+  const undoAdj = nAdj ? `<button class="linkish small" data-action="unadj-all">Desfazer ${nAdj === 1 ? 'a sugestão aceita' : `as ${nAdj} sugestões aceitas`} que ainda não comi</button>` : '';
   if (compSnoozed(dd) && date === todayISO()) return `<div class="comp-off small muted">Sugestões pausadas até a próxima refeição passar. <button class="linkish small" data-action="comp-unskip">Mostrar de novo</button> ${undoAdj}</div>`;
   const cs = compState(date);
   if (!cs) return nAdj && date === todayISO() ? `<div class="comp-off small muted">Ajustes de hoje aplicados ✓ ${undoAdj}</div>` : '';
@@ -1704,8 +1719,12 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'unadj-all': {
-      editDay(date, d => { const ids = Object.keys(d.adj || {}); delete d.adj; for (const arr of Object.values(d.meals)) for (let i = arr.length - 1; i >= 0; i--) if (ids.includes(arr[i].pl) && arr[i].q === 0) arr.splice(i, 1); });
-      render(); toast('Ajustes desfeitos');
+      const lv = liveAdj(date), before = JSON.stringify(getDay(date));
+      editDay(date, d => {
+        for (const id of lv.adj) delete d.adj[id];
+        for (const [mid, xid] of lv.extra) d.extra[mid] = d.extra[mid].filter(x => x.id !== xid);
+      });
+      render(); toast('Sugestões desfeitas', () => { S.days[date] = JSON.parse(before); save(); render(); });
       break;
     }
     case 'quick-cardio': { const m = S.settings.cardioMin || 30; editDay(date, d => (d.cardio ||= []).push({id: uid(), t: lastCardioType(), min: m})); render(); toast(`+${m} min de aeróbico`); break; }
