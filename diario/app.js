@@ -509,7 +509,7 @@ function mealGap(date, mid) {
   const mt = mealTotal(getDay(date), mid);
   const gap = {k: pt.k - mt.k, p: pt.p - mt.p, c: pt.c - mt.c, g: pt.g - mt.g};
   const cs = compState(date);
-  if (cs && cs.next.id === mid) for (const k of ['k', 'p', 'c', 'g']) gap[k] += Math.max(0, cs.def[k]);
+  if (cs && cs.next.id === mid) for (const k of ['k', 'p', 'c', 'g']) gap[k] += cs.def[k];
   for (const k of ['k', 'p', 'c', 'g']) gap[k] = Math.max(0, gap[k]);
   const e = {p: gap.p * 4, c: gap.c * 4, g: gap.g * 9};
   gap.main = Object.keys(e).sort((a, b) => e[b] - e[a])[0];
@@ -921,7 +921,8 @@ function compState(date) {
   for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
   for (const e of day.meals[next.id] || []) if (!e.pl) ate = addM(ate, entryMacros(e));
   const def = {k: plan.k - ate.k, p: plan.p - ate.p, c: plan.c - ate.c, g: plan.g - ate.g};
-  if (def.p < 5 && def.c < 10) return null;
+  const short = def.p >= 5 || def.c >= 10, over = def.p <= -8 || def.c <= -10 || def.g <= -5;
+  if (!short && !over) return null;
   return {def, next};
 }
 function compOptions(def) {
@@ -954,17 +955,47 @@ function compHtml(date) {
   const cs = compState(date);
   if (!cs) return '';
   const {def, next} = cs;
+  const where = esc(next.name.replace(/^.*?·\s*/, ''));
+  let html = '';
+  compCache = {meal: next.id, opts: [], cuts: []};
+  // faltou
   const parts = [];
   if (def.p >= 5) parts.push(`${fmt0(def.p)} g de proteína`);
   if (def.c >= 10) parts.push(`${fmt0(def.c)} g de carbo`);
-  const opts = compOptions(def);
-  if (!opts.length) return '';
-  compCache = {meal: next.id, opts};
-  return `<div class="comp">
-    <div class="comp-h"><b>Faltou ${parts.join(' e ')}</b> das refeições anteriores. Se quiser compensar em ${esc(next.name.replace(/^.*?·\s*/, ''))}:</div>
-    ${opts.map((o, i) => `<button class="comp-o" data-action="comp-add" data-i="${i}"><span>${o.items.map(it => `${esc(it.f.n)} <b>${fmt0(it.q)} g</b>`).join(' + ')}</span><small>+P ${fmt0(o.m.p)} · +C ${fmt0(o.m.c)} · ${fmt0(o.m.k)} kcal</small></button>`).join('')}
-    <button class="linkish small" data-action="comp-skip">Não quero compensar hoje</button>
-  </div>`;
+  if (parts.length) {
+    const opts = compOptions({...def, c: Math.max(0, def.c), p: Math.max(0, def.p)});
+    compCache.opts = opts;
+    if (opts.length) html += `<div class="comp-h"><b>Faltou ${parts.join(' e ')}</b> nas refeições anteriores. Se quiser compensar em ${where}:</div>
+      ${opts.map((o, i) => `<button class="comp-o" data-action="comp-add" data-i="${i}"><span>${o.items.map(it => `${esc(it.f.n)} <b>${fmt0(it.q)} g</b>`).join(' + ')}</span><small>+P ${fmt0(o.m.p)} · +C ${fmt0(o.m.c)} · ${fmt0(o.m.k)} kcal</small></button>`).join('')}`;
+  }
+  // passou: reduzir itens da próxima refeição
+  const ex = {p: -def.p >= 8 ? -def.p : 0, c: -def.c >= 10 ? -def.c : 0, g: -def.g >= 5 ? -def.g : 0};
+  const exParts = Object.entries(ex).filter(([, v]) => v).map(([k, v]) => `${fmt0(v)} g de ${MAC_NAME[k]}`);
+  if (exParts.length) {
+    const day = getDay(date), done = day.meals[next.id] || [];
+    const pend = (S.plan.meals[next.id] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !done.some(e => e.pl === it.id));
+    const cuts = [];
+    for (const [k, v] of Object.entries(ex)) {
+      if (!v) continue;
+      let left = v;
+      const cands = pend.map(it => ({it, f: food(it.opts[0].f), q: it.opts[0].q})).filter(x => x.f[k] * x.q / 100 >= 2 && (k === 'p' || x.f.p * 4 < x.f[k] * (k === 'g' ? 9 : 4)))
+        .sort((a, b) => b.f[k] * b.q - a.f[k] * a.q);
+      for (const x of cands) {
+        if (left <= 0 || cuts.some(c => c.it.id === x.it.id)) continue;
+        const has = x.f[k] * x.q / 100, cut = Math.min(has / 2, left); // no máximo metade do item
+        const nq = Math.max(0, Math.round((x.q * (1 - cut / has)) / 5) * 5);
+        if (x.q - nq < 5) continue;
+        cuts.push({it: x.it, f: x.f, q: x.q, nq, k});
+        left -= cut;
+      }
+    }
+    compCache.cuts = cuts;
+    html += `<div class="comp-h" ${parts.length ? 'style="margin-top:12px"' : ''}><b>Passou ${exParts.join(' e ')}</b> nas refeições anteriores. Para equilibrar em ${where}, toque para marcar com menos:</div>
+      ${cuts.length ? cuts.map((c, i) => `<button class="comp-o" data-action="comp-cut" data-i="${i}"><span>${esc(c.f.n)}: <b>${c.nq ? `${fmt0(c.nq)} g` : 'pular'}</b> <s class="muted">${fmt0(c.q)} g</s></span><small>−${fmt0((c.q - c.nq) * c.f.k / 100)} kcal</small></button>`).join('')
+        : '<div class="small muted">Os itens dessa refeição quase não têm esse macro. Dá para só seguir o plano.</div>'}`;
+  }
+  if (!html) return '';
+  return `<div class="comp">${html}<button class="linkish small" data-action="comp-skip">Não quero ajustar hoje</button></div>`;
 }
 let compCache = null;
 
@@ -1567,6 +1598,13 @@ document.addEventListener('click', ev => {
       if (!o) break;
       editDay(date, d => { for (const it of o.items) (d.meals[compCache.meal] ||= []).push(makeEntry(it.f.id, it.q, {comp: true})); });
       render(); toast('Adicionado. Toque no alimento para ajustar ou remover.');
+      break;
+    }
+    case 'comp-cut': {
+      const c = compCache?.cuts[+el.dataset.i];
+      if (!c) break;
+      editDay(date, d => (d.meals[compCache.meal] ||= []).push(makeEntry(c.it.opts[0].f, c.nq, {pl: c.it.id, oi: 0})));
+      render(); toast(c.nq ? `${c.f.n} ${fmt0(c.nq)} g marcado` : `${c.f.n} pulado`);
       break;
     }
     case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); break;
