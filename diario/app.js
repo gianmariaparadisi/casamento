@@ -2055,7 +2055,11 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update()).catch(() => {});
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => {
+    r.update();
+    // o iPhone deixa o app aberto em segundo plano: ao voltar para ele, procura versão nova
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); });
+  }).catch(() => {});
   // quando uma versão nova assume, recarrega uma vez para já mostrar a nova
   let reloaded = false; const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && hadSW) { reloaded = true; location.reload(); } });
