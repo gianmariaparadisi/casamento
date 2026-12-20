@@ -36,6 +36,8 @@ const LATICINIOS = [['Queijo minas frescal', 40], ['Ricota', 70], ['Queijo minas
 // substituições = a lista do grupo, sem a própria opção prescrita
 const subs = (lista, nome) => lista.filter(([n]) => n !== nome);
 const item = (nome, q, lista) => [nome, q, lista ? subs(lista, nome) : []];
+// quando a quantidade prescrita é diferente da porção da lista, as trocas seguem a mesma proporção
+const itemProp = (nome, q, lista) => { const ref = (lista.find(([n]) => n === nome) || [0, q])[1]; return [nome, q, subs(lista, nome).map(([n, x]) => [n, Math.round(x * q / ref / 5) * 5 || 5])]; };
 const almocoJantar = () => [
   item('Acelga', 40, FOLHAS),
   item('Abobrinha cozida', 140, LEGUMES),
@@ -47,7 +49,7 @@ const almocoJantar = () => [
 ];
 
 window.PLANO_NUTRI = {
-  versao: 3,
+  versao: 4,
   refeicoes: [
     {id: 'r1', name: '08:00 · Refeição 1', itens: [
       item('Ovo mexido', 150, PROTEINAS),
@@ -65,7 +67,7 @@ window.PLANO_NUTRI = {
     {id: 'r4', name: '18:00 · Refeição 4', itens: almocoJantar()},
     {id: 'r5', name: '21:00 · Refeição 5', itens: [
       item('Goma de tapioca', 40, PAES),
-      item('Queijo minas frescal', 20),
+      itemProp('Queijo minas frescal', 20, LATICINIOS),
       item('Ômega 3 (cápsula de óleo de peixe)', 3),
     ]},
   ],
