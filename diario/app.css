@@ -457,3 +457,4 @@ button.adj { border: 0; background: var(--accent-soft); color: var(--accent-stro
 .mc-s .mb.ok { color: var(--good); }
 .mc-s .mb.under { color: var(--muted); }
 .mc-s .mb.over { color: var(--warn); }
+.comp-o.hide { display: none; }

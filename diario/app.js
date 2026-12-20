@@ -1013,7 +1013,7 @@ function compOptions(def, pend) {
   res.sort((a, b) => a.e - b.e);
   const out = [], seen = new Set();
   for (const r of res) {
-    if (r.e > base * 0.6) break;
+    if (r.e > base * (out.length < 3 ? 0.6 : 0.85)) break;
     const k = r.items.map(it => it.c.f.n).sort().join('+');
     const lead = r.items[0].c.f.n;
     if (seen.has(k) || seen.has(lead)) continue;
@@ -1021,7 +1021,7 @@ function compOptions(def, pend) {
     r.m = r.items.reduce((t, it) => { for (const m of ['k', 'p', 'c', 'g']) t[m] += contrib(it.c, it.x, m); return t; }, {k: 0, p: 0, c: 0, g: 0});
     r.left = {p: def.p - r.m.p, c: def.c - r.m.c, g: def.g - r.m.g};
     out.push(r);
-    if (out.length === 3) break;
+    if (out.length === 10) break;
   }
   compMemo = {key, out};
   return out;
@@ -1069,13 +1069,17 @@ function compHtml(date) {
   const nm = n => n.replace(/^.*?·\s*/, '');
   const itemTxt = it => it.c.kind === 'add' ? `+ ${esc(it.c.f.n)} <b>${fmt0(it.x)} g</b>${split ? ` <span class="muted">(${splitQ(it.x, rest.length).filter(Boolean).length > 1 ? splitQ(it.x, rest.length).filter(Boolean).map(fmt0).join(' + ') + ' g' : 'na próxima'})</span>` : ''}` : `${esc(it.c.f.n)} <b>${it.c.q - it.x ? fmt0(it.c.q - it.x) + ' g' : 'pular'}</b> <s class="muted">${fmt0(it.c.q)} g</s>${it.c.meal.id !== next.id ? ` <span class="muted">(${esc(it.c.meal.name.replace(/^.*?·\s*/, ''))})</span>` : ''}`;
   return `<div class="comp">
-    <div class="comp-h">Nas refeições anteriores: <b>${desc.join(' · ')}</b>.${opts.length ? ` Para equilibrar${split ? ' no resto do dia' : ` em ${where}`}:` : ''}</div>
+    <div class="comp-h">Saldo das refeições que já passaram: <b>${balTxt(def)}</b>.${opts.length ? ` Para equilibrar${split ? ' no resto do dia' : ` em ${where}`}:` : ''}</div>
     ${rest.length > 1 && opts.length ? `<div class="seg comp-seg"><button class="${split ? '' : 'on'}" data-action="comp-split" data-v="0">Na ${where}</button><button class="${split ? 'on' : ''}" data-action="comp-split" data-v="1">Dividir em ${rest.length} refeições</button></div>${split ? `<div class="small muted">${rest.map(m => esc(nm(m.name))).join(', ')}</div>` : ''}` : ''}
-    ${opts.length ? opts.map((o, i) => `<button class="comp-o" data-action="comp-add" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>P ${signed(o.m.p)} · C ${signed(o.m.c)} · G ${signed(o.m.g)} g · ${signed(o.m.k)} kcal</small></button>`).join('')
+    ${opts.length ? opts.map((o, i) => `<button class="comp-o ${i >= 3 && !compMore ? 'hide' : ''}" data-action="comp-add" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>Depois disso o saldo fica: ${balTxt(o.left)} · ${signed(o.m.k)} kcal</small></button>`).join('') + (opts.length > 3 ? `<button class="linkish small" data-action="comp-more">${compMore ? 'Ver menos' : `Ver mais ${opts.length - 3} opções`}</button>` : '')
       : '<div class="small muted">Nenhum ajuste simples melhora o total. Dá para seguir o plano.</div>'}
     <button class="linkish small" data-action="comp-skip">Agora não</button> ${undoAdj}</div>`;
 }
-let compCache = null, undoComp = () => {}, compSplit = true;
+let compCache = null, undoComp = () => {}, compSplit = true, compMore = false;
+// saldo dos 3 macros com sinal de quem comeu (def>0 = faltou → negativo)
+function balTxt(def) {
+  return ['p', 'c', 'g'].map(m => { const d = -Math.round(def[m]), ok = Math.abs(d) <= TOL[m]; return `${m.toUpperCase()} ${d > 0 ? '+' + d : d < 0 ? '−' + -d : '0'}${ok ? ' ✓' : ''}`; }).join(' · ') + ' g';
+}
 // divide x gramas em n partes de 5 em 5 g (a primeira refeição leva a sobra)
 function splitQ(x, n) {
   n = Math.max(1, Math.min(n, Math.floor(x / 5)));
@@ -1699,6 +1703,7 @@ document.addEventListener('click', ev => {
       render(); toast('Ajuste aplicado', undoComp);
       break;
     }
+    case 'comp-more': compMore = !compMore; render(); break;
     case 'comp-split': compSplit = el.dataset.v === '1'; render(); break;
     case 'comp-skip': editDay(date, d => { d.noComp = pastMealsNow(); }); render(); toast('Pausado até a próxima refeição', () => { editDay(date, d => { delete d.noComp; }); render(); }); break;
     case 'extra-eat': case 'extra-del': {
