@@ -447,3 +447,6 @@ button.tw { font: inherit; color: inherit; cursor: pointer; width: 100%; }
 .food-q s { color: var(--faint); }
 button.adj { border: 0; background: var(--accent-soft); color: var(--accent-strong); border-radius: 6px; padding: 1px 6px; font-size: 11.5px; font-weight: 600; }
 .comp-off { margin: 8px 0; }
+.food.skip { background: none; border: 1px dashed var(--line); padding: 6px 12px; min-height: 0; }
+.food.skip b { font-weight: 500; color: var(--faint); text-decoration: line-through; font-size: 14px; }
+.food.skip .food-q { display: inline; font-size: 12px; }
