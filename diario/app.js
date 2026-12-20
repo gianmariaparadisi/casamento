@@ -311,6 +311,13 @@ const planQ = (date, it) => ((S.days[date] || {}).adj || {})[it.id] ?? it.opts[0
 const skipped = (day, mid, it) => ((day.adj || {})[it.id] === 0) && !(day.meals[mid] || []).some(e => e.pl === it.id && e.q > 0);
 // "na meta" é sobre kcal e macros, não sobre quantos alimentos foram marcados
 const TOL = {p: 5, c: 10, g: 5};
+// saldo fixo dos 3 macros da refeição: P −17 · C 0 ✓ · G +14 g
+function macroBal(mt, pt) {
+  return ['p', 'c', 'g'].map(m => {
+    const d = Math.round(mt[m] - pt[m]), ok = Math.abs(d) <= TOL[m];
+    return `<span class="mb ${ok ? 'ok' : d > 0 ? 'over' : 'under'}">${m.toUpperCase()} ${d > 0 ? '+' + d : d < 0 ? '−' + -d : '0'}${ok ? ' ✓' : ''}</span>`;
+  }).join(' · ') + ' g';
+}
 function mealStat(mt, pt) {
   const kc = status(mt.k, pt.k).cls;
   const offs = ['p', 'c', 'g'].map(m => ({m, d: mt[m] - pt[m], w: Math.abs(mt[m] - pt[m]) / TOL[m]})).filter(x => x.w > 1).sort((a, b) => b.w - a.w);
@@ -375,8 +382,9 @@ function renderDay() {
     if (fr) chip = '<span class="chip-s over">livre</span>';
     else if (!items.length) chip = `<span class="chip-s">${totN ? `0/${totN}` : 'vazio'}</span>`;
     else if (pending.length) chip = `<span class="chip-s">${doneN}/${totN}</span>`;
-    else chip = ms ? `<span class="chip-s ${ms.cls}">${ms.txt}</span>` : `<span class="chip-s ok">✓</span>`;
-    const sumLine = fr ? esc(fr.desc) : pending.length && items.length ? `Falta: ${pending.map(it => esc(food(it.opts[0].f).n)).join(', ')}` : `${fmt0(mt.k)}${pt.k ? ' / ' + fmt0(pt.k) : ''} kcal · P ${fmt0(mt.p)}${pt.p ? '/' + fmt0(pt.p) : ''} g`;
+    else if (ms) { const dk = Math.round(mt.k - pt.k), kc = status(mt.k, pt.k).cls; chip = `<span class="chip-s ${ms.cls}">${ms.cls === 'ok' ? 'na meta' : kc === 'ok' ? 'kcal ✓' : (dk > 0 ? '+' : '−') + Math.abs(dk) + ' kcal'}</span>`; }
+    else chip = `<span class="chip-s ok">✓</span>`;
+    const sumLine = fr ? esc(fr.desc) : ms ? macroBal(mt, pt) : `${fmt0(mt.k)}${pt.k ? ' / ' + fmt0(pt.k) : ''} kcal · P ${fmt0(mt.p)}${pt.p ? '/' + fmt0(pt.p) : ''} g`;
     const pct = pt.k ? Math.min(100, mt.k / pt.k * 100) : 0;
     html += `<section class="meal mc ${open ? 'open' : ''} ${!pending.length && (items.length || fr) ? 'complete' : ''}">
       <button class="mc-head" data-action="toggle-meal" data-meal="${m.id}" aria-expanded="${open}">
