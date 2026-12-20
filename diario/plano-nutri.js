@@ -47,10 +47,10 @@ const almocoJantar = () => [
 ];
 
 window.PLANO_NUTRI = {
-  versao: 2,
+  versao: 3,
   refeicoes: [
     {id: 'r1', name: '08:00 · Refeição 1', itens: [
-      item('Ovo frito', 150, PROTEINAS),
+      item('Ovo mexido', 150, PROTEINAS),
       item('Banana prata', 65, FRUTAS),
       item('Farelo de aveia', 30),
       item('Chia', 10),
