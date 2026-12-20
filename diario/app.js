@@ -467,7 +467,7 @@ function renderDay() {
         const swapped = e.pl && e.oi !== 0;
         row = `<div class="food done">
           <div class="food-main" data-action="edit-entry" data-meal="${m.id}" data-id="${e.id}">
-            <b>${esc(e.n)}${swapped ? '<span class="swap-tag">troca</span>' : ''}</b>
+            <b>${esc(e.n)}${swapped ? '<span class="swap-tag">troca</span>' : ''}${e.comp ? ' <span class="adj">sugestão</span>' : ''}</b>
             <div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div></div>
           ${toggle}
           <button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar ${esc(e.n)}">✓</button></div>`;
@@ -1783,7 +1783,7 @@ document.addEventListener('click', ev => {
         const list = (d.extra || {})[meal] || [], i = list.findIndex(x => x.id === id);
         if (i < 0) return;
         const [x] = list.splice(i, 1);
-        if (a === 'extra-eat' && food(x.f)) (d.meals[meal] ||= []).push(makeEntry(x.f, x.q, {comp: true}));
+        if (a === 'extra-eat' && food(x.f)) (d.meals[meal] ||= []).push(makeEntry(x.f, x.q, {comp: true, sug: x}));
       });
       render(); break;
     }
@@ -1901,7 +1901,7 @@ document.addEventListener('click', ev => {
       editDay(date, d => {
         const arr = (d.meals[mealId] ||= []);
         for (const it of items) if (!arr.some(e => e.pl === it.id) && planQ(date, it) > 0) arr.push(makeEntry(it.opts[0].f, planQ(date, it), {pl: it.id, oi: 0}));
-        for (const x of ((d.extra || {})[mealId] || [])) if (food(x.f)) arr.push(makeEntry(x.f, x.q, {comp: true}));
+        for (const x of ((d.extra || {})[mealId] || [])) if (food(x.f)) arr.push(makeEntry(x.f, x.q, {comp: true, sug: x}));
         if (d.extra) delete d.extra[mealId];
       });
       render();
@@ -1916,7 +1916,12 @@ document.addEventListener('click', ev => {
     }
     case 'uneat': {
       const mealId = el.dataset.meal;
-      editDay(date, d => { d.meals[mealId] = (d.meals[mealId] || []).filter(x => x.id !== el.dataset.id); });
+      // sugestão aceita volta a ser sugestão ao desmarcar; só sai pelo ×
+      editDay(date, d => {
+        const e = (d.meals[mealId] || []).find(x => x.id === el.dataset.id);
+        d.meals[mealId] = (d.meals[mealId] || []).filter(x => x.id !== el.dataset.id);
+        if (e && e.comp) ((d.extra ||= {})[mealId] ||= []).push(e.sug || {id: uid(), f: e.f, q: e.q});
+      });
       render();
       break;
     }
