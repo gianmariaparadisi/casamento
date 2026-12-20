@@ -318,6 +318,7 @@ function renderDay() {
   const hasPlan = planDay.k > 0;
 
   let html = '';
+  if (showD) html += `<section class="card"><h2>Últimos 7 dias <span class="sub">plano x comido</span></h2>${dietWeekHtml(todayISO(), date)}</section>`;
   if (showD) html += `
   <section class="card summary">
     <div class="summary-top">
@@ -437,7 +438,7 @@ function renderDay() {
   const pt = plannedTraining(date);
   const cardio = day.cardio || [];
   const cmin = cardio.reduce((s, c) => s + (c.min || 0), 0);
-  if (showT) html += `<section class="card"><h2>Últimos 7 dias <span class="sub">previsto x feito</span></h2>${trainWeekHtml(date)}</section>
+  if (showT) html += `<section class="card"><h2>Últimos 7 dias <span class="sub">previsto x feito</span></h2>${trainWeekHtml(todayISO(), date)}</section>
   <section class="card">
     <h2>Musculação ${pt ? `<span class="sub">Previsto: ${pt.label ? esc(pt.label) : 'descanso'}${pt.deload ? ' · semana de deload' : ''}</span>` : ''}</h2>
     <div class="row wrap">
@@ -919,6 +920,32 @@ function compHtml(date) {
 }
 let compCache = null;
 
+/* ---------- semana da dieta: plano x comido ---------- */
+function dietWeekHtml(t, sel = t) {
+  const plan = planDayTotal();
+  const cells = [], stats = {on: 0, prot: 0, n: 0, k: 0};
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(t, -i), x = S.days[d];
+    const has = x && dayHasFood(x), tot = has ? dayTotal(x) : null, free = x && Object.keys(x.free || {}).length;
+    let cls = '', mark = '';
+    if (has && plan.k) {
+      const st = status(tot.k, plan.k).cls;
+      cls = st === 'ok' ? 'ok' : st === 'over' ? 'over' : 'miss';
+      mark = st === 'ok' ? '✓' : st === 'over' ? '+' : '−';
+      stats.n++; stats.k += tot.k; if (st === 'ok') stats.on++;
+      if (tot.p >= plan.p * 0.9) stats.prot++;
+    }
+    cells.push(`<button class="tw ${cls} ${d === sel ? 'today' : ''}" data-action="goto-day" data-area="alim" data-d="${d}" aria-label="${shortDate(d)}">
+      <span class="tw-d">${WEEKDAYS[parseISO(d).getDay()][0]}</span>
+      <span class="tw-l">${has ? (tot.k >= 1000 ? fmt1(tot.k / 1000) + 'k' : fmt0(tot.k)) : '—'}</span>
+      <span class="tw-m">${mark}${free ? '<sup>L</sup>' : ''}</span>
+      <i class="${has && tot.p >= plan.p * 0.9 ? 'p' : ''}"></i></button>`);
+  }
+  const lines = stats.n ? [`Dias no plano (±10% das kcal): <b>${stats.on}/7</b>`, `Proteína batida: <b>${stats.prot}/7</b> · média <b>${fmt0(stats.k / stats.n)} kcal</b>`] : ['Nenhum dia registrado nesta semana ainda.'];
+  return `<div class="tweek">${cells.join('')}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>
+    <div class="legend" style="margin-top:6px"><span><i class="lg-prot"></i>proteína do plano</span><span>L = refeição livre</span><span>toque num dia para abrir</span></div>`;
+}
+
 /* ---------- semana de treino: previsto x feito ---------- */
 const cardioOf = d => ((S.days[d] || {}).cardio || []).reduce((s, c) => s + (c.min || 0), 0);
 function trainWeek(t) {
@@ -935,15 +962,15 @@ function trainWeek(t) {
   return {days, missed, cardioDays, cardioGoal: st.cardioDays || 5, need, gymDone, gymPlan, started: days.some(x => x.label != null)};
 }
 const wdShort = d => WEEKDAYS[parseISO(d).getDay()].toLowerCase();
-function trainWeekHtml(t) {
+function trainWeekHtml(t, sel = t) {
   const w = trainWeek(t);
   const cells = w.days.map(x => {
     const cls = x.gym === true ? 'ok' : x.label && !x.today ? 'miss' : x.label === '' ? 'rest' : '';
-    return `<div class="tw ${cls} ${x.today ? 'today' : ''}" title="${esc(x.label || 'descanso')}">
+    return `<button class="tw ${cls} ${x.d === sel ? 'today' : ''}" data-action="goto-day" data-area="treino" data-d="${x.d}" aria-label="${esc(shortDate(x.d) + ' ' + (x.label || 'descanso'))}">
       <span class="tw-d">${WEEKDAYS[parseISO(x.d).getDay()][0]}</span>
       <span class="tw-l">${x.label ? esc(({Inferiores: 'Inf.', Superiores: 'Sup.'})[x.label] || x.label.slice(0, 5)) : x.label === '' ? 'desc.' : '—'}</span>
       <span class="tw-m">${x.gym === true ? '✓' : x.label && !x.today ? '✗' : ''}</span>
-      <i class="${x.cm >= w.need ? 'on' : ''}"></i></div>`;
+      <i class="${x.cm >= w.need ? 'on' : ''}"></i></button>`;
   }).join('');
   const lines = [];
   if (w.started) lines.push(`Musculação: <b>${w.gymDone}/${w.gymPlan}</b> treinos previstos`);
@@ -951,7 +978,7 @@ function trainWeekHtml(t) {
   lines.push(`Aeróbico: <b>${w.cardioDays}/${w.cardioGoal}</b> dias com ${w.need} min ou mais`);
   if (w.missed.length) lines.push(`<span class="pend">Faltou: ${w.missed.map(x => `${esc(x.label)} (${wdShort(x.d)})`).join(', ')}</span>`);
   return `<div class="tweek">${cells}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>
-    <div class="legend" style="margin-top:6px"><span><i class="lg-cardio"></i>aeróbico ${w.need}+ min</span></div>`;
+    <div class="legend" style="margin-top:6px"><span><i class="lg-cardio"></i>aeróbico ${w.need}+ min</span><span>toque num dia para abrir</span></div>`;
 }
 // frase do dia: o que fazer hoje considerando a semana
 function trainTodayText(t) {
@@ -1042,6 +1069,7 @@ function renderHome() {
     <div class="pbs">${pbar('Calorias', tot.k, plan.k, ' kcal', 'k', true, true)}${pg ? pbar('Proteína', tot.p, pg.goal, ' g', 'p', true, true) : ''}</div>
     ${nextHtml}
     ${compH}
+    <h3>Últimos 7 dias</h3>${dietWeekHtml(t)}
   </section>
 
   <section class="card">
@@ -1459,7 +1487,7 @@ document.addEventListener('click', ev => {
     case 'open-cal': cur.calMonth = cur.date.slice(0, 7); openCalendar(); break;
     case 'cal-nav': { const [y, m] = cur.calMonth.split('-').map(Number); const d = new Date(y, m - 1 + +el.dataset.n, 1); cur.calMonth = iso(d).slice(0, 7); drawCalendar(); break; }
     case 'cal-pick': closeSheet(); if (cur.area === 'hoje' || cur.area === 'ajustes') cur.area = 'alim'; cur.tab = 'dia'; setDate(el.dataset.d); break;
-    case 'goto-day': if (cur.area === 'hoje' || cur.area === 'ajustes') cur.area = 'alim'; cur.tab = 'dia'; window.scrollTo(0, 0); setDate(el.dataset.d); break;
+    case 'goto-day': if (el.dataset.area) cur.area = el.dataset.area; else if (!['alim', 'treino', 'corpo'].includes(cur.area)) cur.area = 'alim'; localStorage.setItem('diario-area', cur.area); cur.tab = 'dia'; window.scrollTo(0, 0); setDate(el.dataset.d); break;
     case 'go': cur.area = el.dataset.area; localStorage.setItem('diario-area', cur.area); if (el.dataset.sub) cur.tab = el.dataset.sub; window.scrollTo(0, 0); render(); break;
     case 'free-meal': freeMealSheet(el.dataset.meal); break;
     case 'save-free': {
