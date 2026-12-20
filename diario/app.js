@@ -1003,18 +1003,21 @@ function compState(date) {
   if (past.some(m => freePending(freeOf(day, m.id)))) return null;
   let plan = ZERO, ate = ZERO;
   for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
-  for (const e of day.meals[next.id] || []) if (!e.pl) ate = addM(ate, entryMacros(e));
   const def = {k: plan.k - ate.k, p: plan.p - ate.p, c: plan.c - ate.c, g: plan.g - ate.g};
-  // sugestões aceitas e ainda não comidas nas próximas refeições contam como compensação
-  for (const m of meals.filter(x => !past.includes(x))) for (const x of ((day.extra || {})[m.id] || [])) {
-    const f = food(x.f); if (!f) continue;
-    for (const k of ['k', 'p', 'c', 'g']) def[k] -= f[k] * x.q / 100;
-  }
-  // reduções já combinadas nas próximas refeições contam como compensação
-  for (const m of meals.filter(x => !past.includes(x))) for (const it of S.plan.meals[m.id] || []) {
-    const a = (day.adj || {})[it.id], f = it.opts[0] && food(it.opts[0].f);
-    if (a == null || !f) continue;
-    for (const k of ['k', 'p', 'c', 'g']) def[k] += f[k] * (it.opts[0].q - a) / 100;
+  const sub = m => { for (const k of ['k', 'p', 'c', 'g']) def[k] -= m[k]; };
+  // refeições atuais e futuras: o que já foi marcado nelas também entra no saldo
+  for (const m of meals.filter(x => !past.includes(x))) {
+    const done = day.meals[m.id] || [];
+    for (const it of S.plan.meals[m.id] || []) {
+      const f = it.opts[0] && food(it.opts[0].f); if (!f) continue;
+      const orig = macrosOf(f, it.opts[0].q);
+      const e = done.find(x => x.pl === it.id);
+      if (e) { const em = entryMacros(e); sub({k: em.k - orig.k, p: em.p - orig.p, c: em.c - orig.c, g: em.g - orig.g}); }
+      else { const a = (day.adj || {})[it.id]; if (a != null) { const r = macrosOf(f, a); sub({k: r.k - orig.k, p: r.p - orig.p, c: r.c - orig.c, g: r.g - orig.g}); } }
+    }
+    for (const e of done) if (!e.pl) sub(entryMacros(e));
+    // sugestões aceitas e ainda não comidas
+    for (const x of ((day.extra || {})[m.id] || [])) { const f = food(x.f); if (f) sub(macrosOf(f, x.q)); }
   }
   const short = def.p >= 5 || def.c >= 10 || def.g >= 5, over = def.p <= -8 || def.c <= -10 || def.g <= -5;
   if (!short && !over) return null;
@@ -1114,7 +1117,7 @@ function compHtml(date) {
   const nm = n => n.replace(/^.*?·\s*/, '');
   const itemTxt = it => it.c.kind === 'add' ? `+ ${esc(it.c.f.n)} <b>${fmt0(it.x)} g</b>${split ? ` <span class="muted">(${splitQ(it.x, rest.length).filter(Boolean).length > 1 ? splitQ(it.x, rest.length).filter(Boolean).map(fmt0).join(' + ') + ' g' : 'na próxima'})</span>` : ''}` : `${esc(it.c.f.n)} <b>${it.c.q - it.x ? fmt0(it.c.q - it.x) + ' g' : 'pular'}</b> <s class="muted">${fmt0(it.c.q)} g</s>${it.c.meal.id !== next.id ? ` <span class="muted">(${esc(it.c.meal.name.replace(/^.*?·\s*/, ''))})</span>` : ''}`;
   return `<div class="comp">
-    <div class="comp-h">Saldo das refeições que já passaram: <b>${balTxt(def)}</b>.${opts.length ? ` Para equilibrar${split ? ' no resto do dia' : ` em ${where}`}:` : ''}</div>
+    <div class="comp-h">Saldo do dia até agora (o que já passou e o que você já marcou): <b>${balTxt(def)}</b>.${opts.length ? ` Para equilibrar${split ? ' no resto do dia' : ` em ${where}`}:` : ''}</div>
     ${rest.length > 1 && opts.length ? `<div class="seg comp-seg"><button class="${split ? '' : 'on'}" data-action="comp-split" data-v="0">Na ${where}</button><button class="${split ? 'on' : ''}" data-action="comp-split" data-v="1">Dividir em ${rest.length} refeições</button></div>${split ? `<div class="small muted">${rest.map(m => esc(nm(m.name))).join(', ')}</div>` : ''}` : ''}
     ${opts.length ? opts.map((o, i) => `<button class="comp-o ${i >= 3 && !compMore ? 'hide' : ''}" data-action="comp-add" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>Depois disso o saldo fica: ${balTxt(o.left)} · ${signed(o.m.k)} kcal</small></button>`).join('') + (opts.length > 3 ? `<button class="linkish small" data-action="comp-more">${compMore ? 'Ver menos' : `Ver mais ${opts.length - 3} opções`}</button>` : '')
       : '<div class="small muted">Nenhum ajuste simples melhora o total. Dá para seguir o plano.</div>'}
