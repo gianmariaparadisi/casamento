@@ -1076,7 +1076,10 @@ function renderHome() {
   const water = day.water || 0, wGoal = S.settings.water || 3000;
 
   // próxima refeição: a primeira com itens pendentes
-  const next = S.settings.meals.find(m => {
+  // próxima refeição = a do horário atual (até 1 h depois do horário dela)
+  const pendingOf = m => { const its = (S.plan.meals[m.id] || []).filter(it => it.opts[0] && food(it.opts[0].f)); const done = day.meals[m.id] || []; return its.length ? its.some(it => !done.some(e => e.pl === it.id)) : !done.length; };
+  const byClock = S.settings.meals.find(m => mealTime(m) != null && nowMin <= mealTime(m) + 60 && !freeOf(day, m.id) && pendingOf(m));
+  const next = byClock || S.settings.meals.find(m => {
     if (freeOf(day, m.id)) return false;
     const its = (S.plan.meals[m.id] || []).filter(it => it.opts[0] && food(it.opts[0].f));
     const done = day.meals[m.id] || [];
