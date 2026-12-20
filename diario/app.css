@@ -409,3 +409,16 @@ table.assess th .linkish { font-weight: 700; color: var(--accent-strong); }
 .comp-h { font-size: 13.5px; margin-bottom: 8px; }
 .comp-o { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
 .comp-o small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+/* semana de treino */
+.tweek { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.tw { background: var(--bg); border-radius: 10px; padding: 6px 2px 8px; text-align: center; position: relative; border: 1.5px solid transparent; }
+.tw span { display: block; line-height: 1.25; }
+.tw-d { font-size: 11px; color: var(--muted); font-weight: 700; }
+.tw-l { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.tw-m { font-size: 14px; font-weight: 800; min-height: 18px; }
+.tw.ok { background: var(--good-soft); } .tw.ok .tw-m { color: var(--good); }
+.tw.miss { background: var(--warn-soft); } .tw.miss .tw-m { color: var(--warn); }
+.tw.today { border-color: var(--accent-btn); }
+.tw i { display: block; width: 7px; height: 7px; border-radius: 50%; margin: 3px auto 0; background: var(--line); }
+.tw i.on { background: var(--carb); }
+.legend i.lg-cardio { width: 8px; height: 8px; border-radius: 50%; background: var(--carb); }

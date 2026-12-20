@@ -58,6 +58,8 @@ function defaultState() {
       u: 0,
       ppk: 2,
       water: 3000,
+      cardioMin: 30,
+      cardioDays: 5,
       freeMax: 2,
       meals: DEFAULT_MEALS,
       split: {1: 'Inferiores', 2: 'Superiores', 3: '', 4: 'Legs', 5: 'Pull', 6: 'Push', 0: ''},
@@ -433,7 +435,7 @@ function renderDay() {
   const pt = plannedTraining(date);
   const cardio = day.cardio || [];
   const cmin = cardio.reduce((s, c) => s + (c.min || 0), 0);
-  if (showT) html += `<div class="section-title">Treino</div>
+  if (showT) html += `<section class="card"><h2>Últimos 7 dias <span class="sub">previsto x feito</span></h2>${trainWeekHtml(date)}</section>
   <section class="card">
     <h2>Musculação ${pt ? `<span class="sub">Previsto: ${pt.label ? esc(pt.label) : 'descanso'}${pt.deload ? ' · semana de deload' : ''}</span>` : ''}</h2>
     <div class="row wrap">
@@ -457,6 +459,10 @@ function renderDay() {
   view.innerHTML = html;
 }
 
+function lastCardioType() {
+  const ds = Object.keys(S.days).filter(d => (S.days[d].cardio || []).length).sort();
+  return ds.length ? S.days[ds[ds.length - 1]].cardio.slice(-1)[0].t : 'Esteira (caminhada)';
+}
 function cardioTypes() {
   const used = Object.values(S.days).flatMap(d => (d.cardio || []).map(c => c.t));
   return [...new Set([...used, ...CARDIO_TYPES])];
@@ -911,6 +917,57 @@ function compHtml(date) {
 }
 let compCache = null;
 
+/* ---------- semana de treino: previsto x feito ---------- */
+const cardioOf = d => ((S.days[d] || {}).cardio || []).reduce((s, c) => s + (c.min || 0), 0);
+function trainWeek(t) {
+  const st = S.settings, need = st.cardioMin || 30;
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(t, -i), pt = plannedTraining(d), x = S.days[d] || {};
+    days.push({d, label: pt ? pt.label : null, gym: x.gym, cm: cardioOf(d), today: d === t});
+  }
+  const missed = days.filter(x => !x.today && x.label && x.gym !== true);
+  const cardioDays = days.filter(x => x.cm >= need).length;
+  const gymDone = days.filter(x => x.gym === true).length;
+  const gymPlan = days.filter(x => x.label).length;
+  return {days, missed, cardioDays, cardioGoal: st.cardioDays || 5, need, gymDone, gymPlan, started: days.some(x => x.label != null)};
+}
+const wdShort = d => WEEKDAYS[parseISO(d).getDay()].toLowerCase();
+function trainWeekHtml(t) {
+  const w = trainWeek(t);
+  const cells = w.days.map(x => {
+    const cls = x.gym === true ? 'ok' : x.label && !x.today ? 'miss' : x.label === '' ? 'rest' : '';
+    return `<div class="tw ${cls} ${x.today ? 'today' : ''}" title="${esc(x.label || 'descanso')}">
+      <span class="tw-d">${WEEKDAYS[parseISO(x.d).getDay()][0]}</span>
+      <span class="tw-l">${x.label ? esc(({Inferiores: 'Inf.', Superiores: 'Sup.'})[x.label] || x.label.slice(0, 5)) : x.label === '' ? 'desc.' : '—'}</span>
+      <span class="tw-m">${x.gym === true ? '✓' : x.label && !x.today ? '✗' : ''}</span>
+      <i class="${x.cm >= w.need ? 'on' : ''}"></i></div>`;
+  }).join('');
+  const lines = [];
+  if (w.started) lines.push(`Musculação: <b>${w.gymDone}/${w.gymPlan}</b> treinos previstos`);
+  else lines.push(`Musculação: <b>${w.gymDone}</b> ${w.gymDone === 1 ? 'treino' : 'treinos'}`);
+  lines.push(`Aeróbico: <b>${w.cardioDays}/${w.cardioGoal}</b> dias com ${w.need} min ou mais`);
+  if (w.missed.length) lines.push(`<span class="pend">Faltou: ${w.missed.map(x => `${esc(x.label)} (${wdShort(x.d)})`).join(', ')}</span>`);
+  return `<div class="tweek">${cells}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>
+    <div class="legend" style="margin-top:6px"><span><i class="lg-cardio"></i>aeróbico ${w.need}+ min</span></div>`;
+}
+// frase do dia: o que fazer hoje considerando a semana
+function trainTodayText(t) {
+  const pt = plannedTraining(t), w = trainWeek(t), x = S.days[t] || {};
+  const cm = cardioOf(t), cardioLeft = Math.max(0, w.need - cm);
+  const lastMiss = w.missed[w.missed.length - 1];
+  if (!pt) return {head: 'Treinou hoje?', sub: `Aeróbico: ${w.cardioDays}/${w.cardioGoal} dias na semana`};
+  if (!pt.label) {
+    if (x.gym === true) return {head: 'Descanso, mas treinou', sub: cm ? 'aeróbico feito' : ''};
+    if (lastMiss) return {head: 'Hoje seria descanso', sub: `mas faltou ${esc(lastMiss.label)} (${wdShort(lastMiss.d)}). Dá para repor hoje.`, warn: true};
+    return {head: 'Hoje é descanso', sub: w.cardioDays < w.cardioGoal && cm < w.need ? `aeróbico em ${w.cardioDays}/${w.cardioGoal} na semana: se quiser, ${w.need} min hoje ajudam` : 'sem musculação. Recupera, come bem e dorme.'};
+  }
+  const parts = [];
+  if (x.gym !== true) parts.push(pt.deload ? `${esc(pt.label)} em deload (60–70% da carga, metade das séries)` : esc(pt.label));
+  if (cardioLeft) parts.push(`${cardioLeft} min de aeróbico`);
+  return {head: `Hoje: ${esc(pt.label)}${x.gym === true ? ' ✓' : ''}`, sub: parts.length ? `falta: ${parts.join(' + ')}` : 'tudo feito hoje ✓'};
+}
+
 /* ---------- Hoje ---------- */
 function renderHome() {
   const t = todayISO(), day = getDay(t), tot = dayTotal(day);
@@ -967,10 +1024,10 @@ function renderHome() {
   // treino de hoje
   const cardio = day.cardio || [];
   const cmin = cardio.reduce((s, c) => s + (c.min || 0), 0);
-  let trainHead;
-  if (!pt) trainHead = `<h2>Treinou hoje?</h2>`;
-  else if (!pt.label) trainHead = `<h2>Dia de descanso <span class="sub">${pt.deload ? 'semana de deload' : 'recupera, come bem e dorme'}</span></h2>`;
-  else trainHead = `<h2>Hoje: ${esc(pt.label)} <span class="sub">${pt.deload ? 'deload: 60–70% da carga, metade das séries' : 'previsto'}</span></h2>`;
+  const tt = trainTodayText(t);
+  const trainHead = `<div class="eyebrow">Treino</div><h2 style="margin-bottom:2px">${tt.head}</h2><div class="small ${tt.warn ? 'pend' : 'muted'}" style="margin-bottom:10px">${tt.sub}</div>`;
+  const tw = trainWeek(t);
+  if (tw.missed.length) remind.push(['warn', `Faltou treino nos últimos 7 dias: ${tw.missed.map(x => `${esc(x.label)} (${wdShort(x.d)})`).join(', ')}`]);
 
   const s7 = (() => { let gym = 0, cm = 0, pS = 0, pN = 0; for (let i = 0; i < 7; i++) { const d = S.days[addDays(t, -i)]; if (!d) continue; if (d.gym) gym++; cm += (d.cardio || []).reduce((s, c) => s + c.min, 0); if (dayHasFood(d)) { pS += dayTotal(d).p; pN++; } } return {gym, cm, p: pN ? pS / pN : null}; })();
 
@@ -995,11 +1052,14 @@ function renderHome() {
       ${cmin ? `<span class="chip-s ok">aeróbico ${cmin} min</span>` : ''}
     </div>
     <div class="row" style="margin-top:10px">
-      <input class="input" id="c-type" list="cardio-types" placeholder="Aeróbico (ex.: esteira)" style="flex:2">
+      <button class="btn soft sm" data-action="quick-cardio">+ ${S.settings.cardioMin || 30} min ${esc(lastCardioType())}</button></div>
+    <div class="row" style="margin-top:8px">
+      <input class="input" id="c-type" list="cardio-types" placeholder="Outro aeróbico" style="flex:2">
       <input class="input" id="c-min" inputmode="numeric" placeholder="min" style="flex:1;min-width:60px">
       <button class="btn primary" data-action="add-cardio">+</button>
     </div>
     <datalist id="cardio-types">${cardioTypes().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <h3>Últimos 7 dias</h3>${trainWeekHtml(t)}
   </section>
 
   <section class="card">
@@ -1226,6 +1286,9 @@ function renderSettings() {
     ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
     <button class="linkish" data-action="add-meal">+ Refeição</button></section>
   <div class="section-title">Treino</div>
+  <section class="card"><h2>Aeróbico</h2><div class="grid2">
+    <div class="field"><label for="s-cmin">Minutos por dia</label><input class="input" id="s-cmin" inputmode="numeric" value="${st.cardioMin || 30}"></div>
+    <div class="field"><label for="s-cdays">Dias por semana</label><input class="input" id="s-cdays" inputmode="numeric" value="${st.cardioDays || 5}"></div></div></section>
   <section class="card"><h2>Divisão de treino</h2>
     <div class="small muted" style="margin-bottom:8px">Aparece como “Previsto” no dia. Deixe vazio nos dias de descanso.</div>
     <div class="grid2">${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="field"><label>${WEEKDAYS[d]}</label><input class="input" data-split="${d}" value="${esc(st.split[d] || '')}" placeholder="descanso"></div>`).join('')}</div>
@@ -1334,6 +1397,7 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'comp-skip': editDay(date, d => { d.noComp = true; }); render(); break;
+    case 'quick-cardio': { const m = S.settings.cardioMin || 30; editDay(date, d => (d.cardio ||= []).push({id: uid(), t: lastCardioType(), min: m})); render(); toast(`+${m} min de aeróbico`); break; }
     case 'toggle-meal': { const k = date + ':' + el.dataset.meal; const cur0 = el.getAttribute('aria-expanded') === 'true'; openMeals[k] = !cur0; render(); break; }
     case 'toggle-subs': openSubs[el.dataset.k] = !openSubs[el.dataset.k]; render(); break;
     case 'water': { const ml = +el.dataset.ml; editDay(date, d => { d.water = Math.max(0, (d.water || 0) + ml); }); render(); if (ml > 0) toast(`+${ml} ml de água`, () => { editDay(date, d => { d.water = Math.max(0, (d.water || 0) - ml); }); render(); }); break; }
@@ -1541,6 +1605,7 @@ document.addEventListener('change', ev => {
     return;
   }
   if (t.id === 'import-file' && t.files[0]) { t.files[0].text().then(importData); return; }
+  if (t.id === 's-cmin' || t.id === 's-cdays') { const v = num(t.value); if (v) { S.settings[t.id === 's-cmin' ? 'cardioMin' : 'cardioDays'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 's-water' || t.id === 's-free') { const v = num(t.value); if (v) { S.settings[t.id === 's-water' ? 'water' : 'freeMax'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 's-ppk') { const v = num(t.value); if (v) { S.settings.ppk = v; S.settings.u = now(); save(); toast('Meta atualizada'); } return; }
   if (t.dataset.mealName != null) { S.settings.meals[+t.dataset.mealName].name = t.value.trim() || 'Refeição'; S.settings.u = now(); save(); return; }
