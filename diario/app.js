@@ -1080,15 +1080,28 @@ function recentFoods(date) {
 // Monta opções para fechar o saldo. Prioridade: mexer na quantidade do que já está nas próximas refeições
 // (com o alimento que ele costuma comer naquele item); depois adicionar algo que ele comeu nos últimos dias;
 // por último, alimentos de apoio. Adições sempre em porção prática.
-function compOptions(def, pend, date) {
+function compOptions(def, pend, date, nextId) {
   const recent = recentFoods(date);
   const key = JSON.stringify([def.p, def.c, def.g].map(r0)) + pend.map(x => x.it.id + x.q + x.oi).join();
   if (compMemo.key === key) return compMemo.out;
   const err = (rp, rc, rg) => (W.p * rp) ** 2 + (W.c * rc) ** 2 + (W.g * rg) ** 2;
   const base = err(def.p, def.c, def.g);
   const contrib = (c, x, m) => c.f[m] * x / 100;
-  const adjC = pend.map(x => ({kind: 'adj', f: x.f, it: x.it, q: x.q, oi: x.oi, meal: x.meal, pen: 1,
-    steps: (() => { const o = []; const mn = Math.max(10, Math.round(x.q * 0.15 / 5) * 5); const up = x.f.k < 50 ? 0 : Math.round(x.q * 0.5 / 5) * 5; for (let d = -x.q; d <= up; d += 5) if (Math.abs(d) >= mn) o.push(d); return o; })()}));
+  // equilíbrio: não "tira de uma e põe na outra" e espalha a mudança pelas refeições, proporcional ao tamanho de cada uma
+  const mealK = {}; for (const m of S.settings.meals) mealK[m.id] = planMealTotal(m.id).k || 300;
+  // quando falta um macro e sobra outro, trocar um pelo outro é legítimo; senão, mexer nos dois sentidos é desperdício
+  const mixed = ['p', 'c', 'g'].some(m => def[m] > TOL[m]) && ['p', 'c', 'g'].some(m => def[m] < -TOL[m]);
+  const shape = items => {
+    let sum = 0, abs = 0, rel = 0; const load = {};
+    for (const {c: C, x} of items) {
+      const k = C.f.k * x / 100, mid = C.meal ? C.meal.id : nextId; sum += k; abs += Math.abs(k); load[mid] = (load[mid] || 0) + k;
+      if (C.kind === 'adj' && C.q) rel += (x / C.q) ** 2; // cortar ou dobrar um item inteiro pesa
+    }
+    let lp = 0; for (const mid in load) lp += (load[mid] / mealK[mid]) ** 2;
+    return (mixed ? 0.1 : 1) * (abs - Math.abs(sum)) ** 2 + 50000 * lp + 4000 * rel;
+  };
+  const adjC = pend.filter(x => !/ômega|omega|cápsula/i.test(x.f.n)).map(x => ({kind: 'adj', f: x.f, it: x.it, q: x.q, oi: x.oi, meal: x.meal, pen: 1,
+    steps: (() => { const o = []; const mn = Math.min(x.q, Math.max(10, Math.round(x.q * 0.15 / 5) * 5)); const up = x.f.k < 50 ? 0 : Math.round(x.q * 0.5 / 5) * 5; for (let d = -x.q; d <= up; d += (x.q < 20 ? 1 : 5)) if (d && Math.abs(d) >= mn) o.push(d); return o; })()}));
   const addC = [];
   // não sugere adicionar o que já está nas próximas refeições (aí é melhor aumentar o item) nem ovo
   const seenF = new Set(pend.flatMap(x => x.it.opts.map(o => o.f)));
@@ -1101,7 +1114,7 @@ function compOptions(def, pend, date) {
   for (let i = 0; i < cands.length; i++) {
     const A = cands[i];
     let best = null;
-    for (const x of A.steps) { const e = err(...rest([{c: A, x}])) * A.pen; if (!best || e < best.e) best = {e, items: [{c: A, x}]}; }
+    for (const x of A.steps) { const its = [{c: A, x}], e = (err(...rest(its)) + shape(its)) * A.pen; if (!best || e < best.e) best = {e, items: its}; }
     if (best) res.push(best);
     single[i] = best ? best.e / A.pen : base;
   }
@@ -1113,7 +1126,7 @@ function compOptions(def, pend, date) {
       let bp = null;
       for (const x of A.steps) {
         const [rp, rc, rg] = rest([{c: A, x}]);
-        for (const y of B.steps) { const e = err(rp - contrib(B, y, 'p'), rc - contrib(B, y, 'c'), rg - contrib(B, y, 'g')); if (!bp || e < bp.e) bp = {e, items: [{c: A, x}, {c: B, x: y}]}; }
+        for (const y of B.steps) { const its = [{c: A, x}, {c: B, x: y}], e = err(rp - contrib(B, y, 'p'), rc - contrib(B, y, 'c'), rg - contrib(B, y, 'g')) + shape(its); if (!bp || e < bp.e) bp = {e, items: its}; }
       }
       // o segundo ajuste só entra se fizer diferença de verdade
       if (bp && bp.e < 0.6 * Math.min(single[i], single[j])) res.push({...bp, e: (bp.e + 30) * 1.1 * Math.max(A.pen, B.pen)});
@@ -1125,12 +1138,12 @@ function compOptions(def, pend, date) {
     for (let round = 0; round < 6; round++) for (let k = 0; k < adjC.length; k++) {
       const others = adjC.map((C, i) => ({c: C, x: i === k ? 0 : x[i]})).filter(o => o.x);
       const [rp, rc, rg] = rest(others);
-      let bx = 0, be = err(rp, rc, rg) + (others.length >= 3 ? 1e9 : 0);
-      for (const d of adjC[k].steps) { const e = err(rp - contrib(adjC[k], d, 'p'), rc - contrib(adjC[k], d, 'c'), rg - contrib(adjC[k], d, 'g')) + 40; if (e < be && (others.length < 3)) { be = e; bx = d; } }
+      let bx = 0, be = err(rp, rc, rg) + shape(others) + (others.length >= 3 ? 1e9 : 0);
+      for (const d of adjC[k].steps) { const e = err(rp - contrib(adjC[k], d, 'p'), rc - contrib(adjC[k], d, 'c'), rg - contrib(adjC[k], d, 'g')) + 40 + shape([...others, {c: adjC[k], x: d}]); if (e < be && (others.length < 3)) { be = e; bx = d; } }
       x[k] = bx;
     }
     const items = adjC.map((C, i) => ({c: C, x: x[i]})).filter(o => o.x);
-    if (items.length > 2) res.push({e: err(...rest(items)) * 1.05, items});
+    if (items.length > 2) res.push({e: (err(...rest(items)) + shape(items)) * 1.05, items});
   }
   // saldo grande: escolhe até 4 ajustes, um de cada vez, preferindo os itens do plano
   for (const pool of [cands, adjC]) {
@@ -1138,11 +1151,11 @@ function compOptions(def, pend, date) {
     for (let n = 0; n < 4; n++) {
       const [rp, rc, rg] = rest(items), cur = err(rp, rc, rg);
       let best = null;
-      pool.forEach((C, i) => { if (used.has(i)) return; for (const x of C.steps) { const raw = err(rp - contrib(C, x, 'p'), rc - contrib(C, x, 'c'), rg - contrib(C, x, 'g')), gain = (cur - raw) / C.pen; if (!best || gain > best.gain) best = {gain, raw, i, x}; } });
+      pool.forEach((C, i) => { if (used.has(i)) return; for (const x of C.steps) { const raw = err(rp - contrib(C, x, 'p'), rc - contrib(C, x, 'c'), rg - contrib(C, x, 'g')), gain = (cur + shape(items) - raw - shape([...items, {c: C, x}])) / C.pen; if (!best || gain > best.gain) best = {gain, raw, i, x}; } });
       if (!best || best.raw > cur * 0.8) break;
       used.add(best.i); items.push({c: pool[best.i], x: best.x});
     }
-    if (items.length) res.push({e: (err(...rest(items)) + 30 * items.length) * Math.max(...items.map(o => o.c.pen)), items});
+    if (items.length) res.push({e: (err(...rest(items)) + shape(items) + 30 * items.length) * Math.max(...items.map(o => o.c.pen)), items});
   }
   res.sort((a, b) => a.e - b.e);
   const out = [], seen = new Set();
@@ -1196,7 +1209,7 @@ function compHtml(date) {
     if (-v >= (k === 'p' ? 8 : lim)) return `passou ${fmt0(-v)} g de ${MAC_NAME[k]}`;
     return null;
   }).filter(Boolean);
-  const opts = compOptions(def, pend, date);
+  const opts = compOptions(def, pend, date, next.id);
   compCache = {meal: next.id, opts};
   const nm = n => n.replace(/^.*?·\s*/, '');
   const itemTxt = it => it.c.kind === 'add' ? `+ ${esc(it.c.f.n)} <b>${fmt0(it.x)} g</b>` : `${it.x > 0 ? '↑' : '↓'} ${esc(it.c.f.n)} <b>${it.c.q + it.x ? fmt0(it.c.q + it.x) + ' g' : 'pular'}</b> <s class="muted">${fmt0(it.c.q)} g</s> <span class="muted">(${esc(nm(it.c.meal.name))})</span>`;
