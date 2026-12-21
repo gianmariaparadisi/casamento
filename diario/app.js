@@ -68,7 +68,7 @@ function defaultState() {
     },
   };
 }
-let S;
+let S, carryMemo = {};
 // primeira vez neste aparelho: pergunta de quem é o diário antes de carregar o plano e as medidas do Gian
 const FIRST_RUN = !localStorage.getItem(STORE_KEY);
 try { S = JSON.parse(localStorage.getItem(STORE_KEY)) || defaultState(); } catch { S = defaultState(); }
@@ -78,6 +78,7 @@ if (!FIRST_RUN && !S.settings.owner && (S.presetV || Object.keys(S.days).length)
 const isGian = () => S.settings.owner === 'gian';
 
 function save() {
+  carryMemo = {};
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('Não consegui salvar no aparelho: ' + e.message); }
 }
@@ -476,7 +477,7 @@ function renderDay() {
   const pct = pg ? tot.p / pg.goal * 100 : 0;
   const ek = tot.p * 4 + tot.c * 4 + tot.g * 9 || 1;
 
-  const planDay = S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id)), ZERO);
+  const planDay = dayGoal(date), carryA = carryDelta(date);
   const hasPlan = planDay.k > 0;
 
   let html = '';
@@ -489,6 +490,7 @@ function renderDay() {
       ${hasPlan ? statusChip(tot.k, planDay.k, ' kcal', true) : ''}
     </div>
     ${hasPlan ? `<div class="pbs pbs2">
+      ${carryA.k ? `<div class="small muted" style="grid-column:1/-1">Meta ajustada pelos dias anteriores: ${carryTxt(carryA)}</div>` : ''}
       ${pbar('kcal', tot.k, planDay.k, '', 'k', true, true)}
       ${pbar('Prot.', tot.p, planDay.p, ' g', 'p', true, true)}
       ${pbar('Carb.', tot.c, planDay.c, ' g', 'c', true, true)}
@@ -940,6 +942,32 @@ function trainingCalendar(weeks = 8) {
 const mealTime = m => { const x = m.name.match(/(\d{1,2}):(\d{2})/); return x ? +x[1] * 60 + +x[2] : null; };
 const freeCount = (from, to) => Object.keys(S.days).filter(d => d >= from && d <= to).reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0);
 const planDayTotal = () => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id)), ZERO);
+// Equilibrar entre dias (opcional): o que passou ou faltou de carbo e gordura num dia é dividido
+// nos 3 dias seguintes, com teto de 15% da meta por dia. Vale para os 3 macros e conta a refeição livre
+// (enquanto ela estiver com macros pendentes, aquela refeição fica fora da conta).
+const CARRY_DAYS = 3, CARRY_CAP = 0.15;
+function dayDev(d) {
+  const x = S.days[d];
+  if (!x || !dayHasFood(x)) return {p: 0, c: 0, g: 0};
+  let eat = ZERO, plan = ZERO;
+  for (const m of S.settings.meals) { if (freePending(freeOf(x, m.id))) continue; eat = addM(eat, mealTotal(x, m.id)); plan = addM(plan, planMealTotal(m.id)); }
+  const a = carryDelta(d);
+  return {p: eat.p - (plan.p + a.p), c: eat.c - (plan.c + a.c), g: eat.g - (plan.g + a.g)};
+}
+function carryDelta(date) {
+  const from = S.settings.carryFrom;
+  if (!S.settings.carry || !from || date <= from) return {p: 0, c: 0, g: 0, k: 0};
+  if (carryMemo[date]) return carryMemo[date];
+  carryMemo[date] = {p: 0, c: 0, g: 0, k: 0}; // evita recursão infinita
+  const plan = planDayTotal(), out = {p: 0, c: 0, g: 0};
+  for (let i = 1; i <= CARRY_DAYS; i++) { const d = addDays(date, -i); if (d < from) break; const v = dayDev(d); for (const m of ['p', 'c', 'g']) out[m] -= v[m] / CARRY_DAYS; }
+  for (const m of ['p', 'c', 'g']) { const cap = plan[m] * CARRY_CAP; out[m] = Math.max(-cap, Math.min(cap, Math.round(out[m]))); }
+  out.k = out.p * 4 + out.c * 4 + out.g * 9;
+  return (carryMemo[date] = out);
+}
+// meta do dia = plano + ajuste dos dias anteriores
+const dayGoal = date => { const p = planDayTotal(), a = carryDelta(date); return {k: p.k + a.k, p: p.p + a.p, c: p.c + a.c, g: p.g + a.g}; };
+const carryTxt = a => ['p', 'c', 'g'].filter(m => a[m]).map(m => `${({p: 'proteína', c: 'carbo', g: 'gordura'})[m]} ${a[m] > 0 ? '+' : '−'}${Math.abs(a[m])} g`).join(' · ');
 const lastSelfWeigh = (f) => Object.keys(S.days).filter(d => (f ? S.days[d][f] != null : myScales().some(sc => S.days[d][sc.f] != null)) && d <= todayISO()).sort().pop() || null;
 
 // barras de kcal por dia, com linha da média e do plano
@@ -1001,11 +1029,13 @@ function compState(date) {
   // "não quero ajustar" vale só até passar a próxima refeição; depois o assistente volta
   if (compSnoozed(day)) return null;
   const next = meals.find(m => nm <= mealTime(m) + 60);
-  if (!past.length || !next) return null;
+  const ca = carryDelta(date);
+  if ((!past.length && !ca.k) || !next) return null;
   if (past.some(m => freePending(freeOf(day, m.id)))) return null;
   let plan = ZERO, ate = ZERO;
   for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
-  const def = {k: plan.k - ate.k, p: plan.p - ate.p, c: plan.c - ate.c, g: plan.g - ate.g};
+  // ajuste entre dias: entra inteiro no saldo de hoje (negativo = comer menos)
+  const def = {k: plan.k - ate.k + ca.k, p: plan.p - ate.p + ca.p, c: plan.c - ate.c + ca.c, g: plan.g - ate.g + ca.g};
   const sub = m => { for (const k of ['k', 'p', 'c', 'g']) def[k] -= m[k]; };
   // refeições atuais e futuras: o que já foi marcado nelas também entra no saldo
   for (const m of meals.filter(x => !past.includes(x))) {
@@ -1119,7 +1149,7 @@ function compHtml(date) {
   const nm = n => n.replace(/^.*?·\s*/, '');
   const itemTxt = it => it.c.kind === 'add' ? `+ ${esc(it.c.f.n)} <b>${fmt0(it.x)} g</b>${split ? ` <span class="muted">(${splitQ(it.x, rest.length).filter(Boolean).length > 1 ? splitQ(it.x, rest.length).filter(Boolean).map(fmt0).join(' + ') + ' g' : 'na próxima'})</span>` : ''}` : `${esc(it.c.f.n)} <b>${it.c.q - it.x ? fmt0(it.c.q - it.x) + ' g' : 'pular'}</b> <s class="muted">${fmt0(it.c.q)} g</s>${it.c.meal.id !== next.id ? ` <span class="muted">(${esc(it.c.meal.name.replace(/^.*?·\s*/, ''))})</span>` : ''}`;
   return `<div class="comp">
-    <div class="comp-h">Saldo do dia até agora (o que já passou e o que você já marcou): <b>${balTxt(def)}</b>.${opts.length ? ` Para equilibrar${split ? ' no resto do dia' : ` em ${where}`}:` : ''}</div>
+    <div class="comp-h">Saldo do dia até agora (o que já passou e o que você já marcou${carryDelta(date).k ? `, com o ajuste dos dias anteriores: ${carryTxt(carryDelta(date))}` : ''}): <b>${balTxt(def)}</b>.${opts.length ? ` Para equilibrar${split ? ' no resto do dia' : ` em ${where}`}:` : ''}</div>
     ${rest.length > 1 && opts.length ? `<div class="seg comp-seg"><button class="${split ? '' : 'on'}" data-action="comp-split" data-v="0">Na ${where}</button><button class="${split ? 'on' : ''}" data-action="comp-split" data-v="1">Dividir em ${rest.length} refeições</button></div>${split ? `<div class="small muted">${rest.map(m => esc(nm(m.name))).join(', ')}</div>` : ''}` : ''}
     ${opts.length ? opts.map((o, i) => `<button class="comp-o ${i >= 3 && !compMore ? 'hide' : ''}" data-action="comp-add" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>Depois disso o saldo fica: ${balTxt(o.left)} · ${signed(o.m.k)} kcal</small></button>`).join('') + (opts.length > 3 ? `<button class="linkish small" data-action="comp-more">${compMore ? 'Ver menos' : `Ver mais ${opts.length - 3} opções`}</button>` : '')
       : '<div class="small muted">Nenhum ajuste simples melhora o total. Dá para seguir o plano.</div>'}
@@ -1230,7 +1260,7 @@ function goalRow(label, val, should, goal, unit, key, f = fmt0) {
 }
 function renderHome() {
   const t = todayISO(), day = getDay(t), tot = dayTotal(day);
-  const plan = planDayTotal();
+  const plan = dayGoal(t), carryA = carryDelta(t);
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const pt = plannedTraining(t);
   const remind = [];
@@ -1249,7 +1279,10 @@ function renderHome() {
   const water = day.water || 0, wGoal = S.settings.water || 3000;
 
   // o que o plano previa até agora = refeições cujo horário já chegou
-  const shouldPlan = S.settings.meals.filter(m => mealTime(m) != null && mealTime(m) <= nowMin).reduce((a, m) => addM(a, planMealTotal(m.id)), ZERO);
+  const shouldPlan0 = S.settings.meals.filter(m => mealTime(m) != null && mealTime(m) <= nowMin).reduce((a, m) => addM(a, planMealTotal(m.id)), ZERO);
+  // o ajuste entre dias entra proporcional ao que o plano já previa até agora
+  const pd0 = planDayTotal(), fr0 = m => pd0[m] ? shouldPlan0[m] / pd0[m] : 0;
+  const shouldPlan = {k: shouldPlan0.k + carryA.k * fr0('k'), p: shouldPlan0.p + carryA.p * fr0('p'), c: shouldPlan0.c + carryA.c * fr0('c'), g: shouldPlan0.g + carryA.g * fr0('g')};
 
   // treino
   const cmin = cardioOf(t), w = trainWeek(t);
@@ -1270,6 +1303,7 @@ function renderHome() {
     <div class="gr ${day.gym ? 'ok' : ''}"><div class="gr-h"><span><i class="dot m"></i>Musculação</span><span>${gymTxt}</span></div></div>
     ${cardioGoal ? goalRow('Aeróbico', cmin, cardioGoal * dayFrac(nowMin), cardioGoal, ' min', 'a') : `<div class="gr"><div class="gr-h"><span><i class="dot a"></i>Aeróbico</span><span>${cmin ? cmin + ' min ✓' : 'livre hoje'}</span></div></div>`}
     ${goalRow('Calorias', tot.k, shouldPlan.k, plan.k, ' kcal', 'k')}
+    ${carryA.k ? `<div class="small muted" style="margin-top:6px">Meta de hoje ajustada pelos dias anteriores: ${carryTxt(carryA)}</div>` : ''}
     <div class="gr-macros">${['p', 'c', 'g'].map(m => `<div><span>${({p: 'Prot.', c: 'Carbo', g: 'Gord.'})[m]}</span><b>${fmt0(tot[m])}</b><small>agora ${fmt0(shouldPlan[m])} · meta ${fmt0(plan[m])} g</small></div>`).join('')}</div>
   </section>
 
@@ -1598,7 +1632,9 @@ function renderSettings() {
   <section class="card"><h2>Metas</h2><div class="grid2">
     <div class="field"><label for="s-water">Água por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || 3000}"></div>
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
-    <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div></section>
+    <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div>
+    <label class="row" style="margin-top:12px;gap:10px;align-items:flex-start"><input type="checkbox" id="s-carry" ${st.carry ? 'checked' : ''} style="margin-top:3px">
+      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de proteína, carbo e gordura num dia é dividido nos 3 dias seguintes (até 15% da meta por dia). A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
   ${isGian() ? '' : '<!--'}<section class="card"><h2>Plano do nutricionista</h2>
     <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
     <button class="btn" data-action="reload-plan">Recarregar plano</button></section>${isGian() ? '' : '-->'}
@@ -2009,6 +2045,7 @@ document.addEventListener('change', ev => {
   if (t.dataset.scaleName) { const sc = scales().find(x => x.id === t.dataset.scaleName), v = t.value.trim(); if (sc && v) { sc.n = v; S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 'import-file' && t.files[0]) { t.files[0].text().then(importData); return; }
   if (t.id === 's-cmin' || t.id === 's-cdays') { const v = num(t.value); if (v) { S.settings[t.id === 's-cmin' ? 'cardioMin' : 'cardioDays'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
+  if (t.id === 's-carry') { S.settings.carry = t.checked; if (t.checked) S.settings.carryFrom = addDays(todayISO(), -1); S.settings.u = now(); carryMemo = {}; save(); toast(t.checked ? 'Ligado: vale a partir do saldo de ontem' : 'Desligado'); return; }
   if (t.id === 's-water' || t.id === 's-free') { const v = num(t.value); if (v) { S.settings[t.id === 's-water' ? 'water' : 'freeMax'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 's-ppk') { const v = num(t.value); if (v) { S.settings.ppk = v; S.settings.u = now(); save(); toast('Meta atualizada'); } return; }
   if (t.dataset.mealName != null) { S.settings.meals[+t.dataset.mealName].name = t.value.trim() || 'Refeição'; S.settings.u = now(); save(); return; }
