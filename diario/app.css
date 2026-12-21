@@ -496,3 +496,8 @@ body.welcome #tabs, body.welcome .top { display: none; }
 .chips .chip.on { background: var(--accent-soft); border-color: var(--accent-btn); color: var(--accent); font-weight: 650; }
 .more-b { min-width: 40px; }
 .tap { cursor: pointer; }
+
+.search-list li.fam .nm b { font-weight: 650; }
+.search-list li.fam-v { padding-left: 16px; font-size: 14px; }
+.search-list li.tbca { display: block; }
+.search-list li.tbca a { color: var(--accent-strong); }

@@ -27,7 +27,7 @@ const fmt1 = n => r1(n).toLocaleString('pt-BR', {maximumFractionDigits: 1});
 const fmt0 = n => r0(n).toLocaleString('pt-BR');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const now = () => Date.now();
-const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, '');
 const dec = v => v == null ? '' : String(v).replace('.', ',');
 const slug = s => norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -87,6 +87,11 @@ const BASE = {};
 for (const f of window.BASE_FOODS) {
   const id = 'b:' + slug(f.n);
   BASE[id] = {id, n: f.n, k: f.k, p: f.p, c: f.c, g: f.g, u: f.u || null, un: f.un || '', base: true};
+}
+// Lanches e cheat meals (valores por porção → por 100 g), agrupados por família
+for (const f of (window.SNACK_FOODS || [])) {
+  const id = 'b:' + slug(f.n), m = 100 / f.u, r = v => Math.round(v * m * 10) / 10;
+  if (!BASE[id]) BASE[id] = {id, n: f.n, k: r(f.k), p: r(f.p), c: r(f.c), g: r(f.g), u: f.u, un: f.un, base: true, fam: f.fam};
 }
 // TACO completa: entra na busca sem sobrescrever os alimentos do plano
 for (const [n, grp, k, p, c, g] of (window.TACO_FOODS || [])) {
@@ -618,7 +623,9 @@ function mealGap(date, mid) {
 const fillQ = (f, gap) => f && f[gap.main] > 2 ? Math.min(round5(gap[gap.main] / f[gap.main] * 100), 400) : null;
 
 // abre a busca; onPick(foodId, gramas) é chamado ao confirmar
+let famOpen = {}, famDraw = null;
 function pickFood(title, onPick, opts = {}) {
+  famOpen = {};
   sheetCtx = {onPick, ref: opts.ref || null, gap: opts.gap || null};
   const gap = opts.gap;
   const gapHtml = gap ? `<div class="gap"><div class="small">Falta nesta refeição: ${['p', 'c', 'g'].filter(k => gap[k] >= 1).map(k => `<b>${fmt0(gap[k])} g ${MAC_NAME[k]}</b>`).join(' · ')}</div>
@@ -639,10 +646,29 @@ function pickFood(title, onPick, opts = {}) {
       list = allFoods().filter(f => words.every(w => norm(f.n).includes(w)))
         .sort((a, b) => (norm(a.n).indexOf(words[0]) - norm(b.n).indexOf(words[0])) || (a.taco ? 1 : 0) - (b.taco ? 1 : 0) || a.n.length - b.n.length);
     }
+    if (t) { // família: o nome do grupo também acha as variações (ex.: "pizza", "mc")
+      const words = t.split(/\s+/), have = new Set(list.map(f => f.id));
+      for (const f of allFoods()) if (f.fam && !have.has(f.id) && words.every(w => norm(f.fam + ' ' + f.n).includes(w))) list.push(f);
+    }
+    const short = f => { const fn = norm(f.n), ff = norm(f.fam); const r = fn.startsWith(ff) ? f.n.slice(f.fam.length).replace(/^[\s,]+/, '') : f.n; return r ? r[0].toUpperCase() + r.slice(1) : f.n; };
+    const row = (f, sub) => `<li data-action="pick-food" data-id="${esc(f.id)}"${sub ? ' class="fam-v"' : ''}><span class="nm">${esc(sub ? short(f) : f.n)}${f.base ? '' : '<span class="tag">meu</span>'}</span><span class="mac">${gap && !f.fam && fillQ(f, gap) ? `<b class="fillq">${fillQ(f, gap)} g fecha</b><br>` : ''}${f.u && f.fam ? `${fmt0(f.k * f.u / 100)} kcal · P ${fmt0(f.p * f.u / 100)} /${esc(f.un)}` : `${fmt0(f.k)} kcal · P ${fmt1(f.p)} /100 g`}</span></li>`;
+    // agrupa variações da mesma família num drop-down
+    const out = [], seen = {};
+    for (const f of list.slice(0, 80)) {
+      if (!f.fam) { out.push(row(f)); continue; }
+      if (seen[f.fam]) continue;
+      const vs = list.filter(x => x.fam === f.fam);
+      seen[f.fam] = 1;
+      if (vs.length < 2) { out.push(row(f)); continue; }
+      const open = famOpen[f.fam];
+      out.push(`<li data-action="fam-toggle" data-fam="${esc(f.fam)}" class="fam"><span class="nm"><b>${esc(f.fam)}</b> <span class="muted small">${vs.length} opções</span></span><span class="mac">${open ? '▴' : '▾'}</span></li>`);
+      if (open) out.push(...vs.map(v => row(v, true)));
+    }
     $('#food-results').innerHTML = (!t && recentFoods().length ? '<li class="muted small" style="cursor:default">Recentes</li>' : '') +
-      (list.length ? list.slice(0, 60).map(f => `<li data-action="pick-food" data-id="${esc(f.id)}"><span class="nm">${esc(f.n)}${f.base ? '' : '<span class="tag">meu</span>'}</span><span class="mac">${gap && fillQ(f, gap) ? `<b class="fillq">${fillQ(f, gap)} g fecha</b><br>` : ''}${fmt0(f.k)} kcal · P ${fmt1(f.p)} /100 g</span></li>`).join('')
-        : `<li class="muted" style="cursor:default">Nada encontrado. Crie um alimento novo abaixo.</li>`);
+      (out.length ? out.join('') : `<li class="muted" style="cursor:default">Nada encontrado aqui.</li>`) +
+      (t ? `<li class="muted small tbca" style="cursor:default">Não achou a preparação? <a href="https://www.tbca.net.br/base-dados/composicao_alimentos.php" target="_blank" rel="noopener">Ver na TBCA ↗</a> e crie o alimento abaixo com os valores de 100 g.</li>` : '');
   };
+  famDraw = draw;
   q.addEventListener('input', draw);
   draw();
   setTimeout(() => q.focus(), 50);
@@ -1074,7 +1100,7 @@ const MIN_ADD = {'Whey protein concentrado': 15, 'Azeite de oliva': 5, 'Pasta de
 const minAdd = f => MIN_ADD[f.n] || (f.k > 400 ? 10 : 30);
 let compMemo = {};
 // alimentos que ele comeu nos últimos 7 dias (fora do plano ou como troca)
-function recentFoods(date) {
+function recentSet(date) {
   const ids = new Set();
   for (let i = 0; i <= 7; i++) { const x = S.days[addDays(date, -i)]; if (!x) continue; for (const arr of Object.values(x.meals || {})) for (const e of arr) if (e.q > 0 && food(e.f)) ids.add(e.f); }
   return ids;
@@ -1083,7 +1109,7 @@ function recentFoods(date) {
 // (com o alimento que ele costuma comer naquele item); depois adicionar algo que ele comeu nos últimos dias;
 // por último, alimentos de apoio. Adições sempre em porção prática.
 function compOptions(def, pend, date, nextId) {
-  const recent = recentFoods(date);
+  const recent = recentSet(date);
   const key = JSON.stringify([def.p, def.c, def.g].map(r0)) + pend.map(x => x.it.id + x.q + x.oi).join();
   if (compMemo[key]) return compMemo[key];
   const err = (rp, rc, rg) => (W.p * rp) ** 2 + (W.c * rc) ** 2 + (W.g * rg) ** 2;
@@ -1935,6 +1961,7 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'pick-food': quantityStep(el.dataset.id); break;
+    case 'fam-toggle': famOpen[el.dataset.fam] = !famOpen[el.dataset.fam]; if (famDraw) famDraw(); break;
     case 'gap-add': sheetCtx.onPick(el.dataset.id, +el.dataset.q); break;
     case 'set-qty': $('#qty').value = r1(+el.dataset.q); $('#qty').dispatchEvent(new Event('input')); break;
     case 'back-to-search': { const c = sheetCtx; pickFood('Buscar alimento', c.onPick, {ref: c.ref, gap: c.gap}); sheetCtx.confirmLabel = c.confirmLabel; break; }
