@@ -422,7 +422,7 @@ function mealCardHtml(date, m, forceOpen) {
     if (pt.k && items.length) html += `<div class="mc-macros">P ${fmt0(mt.p)}/${fmt0(pt.p)} · C ${fmt0(mt.c)}/${fmt0(pt.c)} · G ${fmt0(mt.g)}/${fmt0(pt.g)} g</div>`;
     const rows = [];
     const skipList = planItems.filter(it => skipped(day, m.id, it));
-    for (const it of planItems) { if (skipList.includes(it)) return html; const e = items.find(x => x.pl === it.id); rows.push(e ? {e, it} : {it}); }
+    for (const it of planItems) { if (skipList.includes(it)) continue; const e = items.find(x => x.pl === it.id); rows.push(e ? {e, it} : {it}); }
     for (const e of items) if (!planItems.some(it => it.id === e.pl)) rows.push({e});
     html += rows.map(({e, it}) => {
       const nSubs = it ? it.opts.length - 1 : 0;
@@ -454,7 +454,7 @@ function mealCardHtml(date, m, forceOpen) {
       return row;
     }).join('');
     for (const x of ((day.extra || {})[m.id] || [])) {
-      const f = food(x.f); if (!f) return html;
+      const f = food(x.f); if (!f) continue;
       const xm = macrosOf(f, x.q);
       html += `<div class="food sug"><div class="food-main"><b>${esc(f.n)} <span class="adj">sugestão</span></b><div class="food-q">${fmt0(x.q)} g · ${fmt0(xm.k)} kcal</div></div>
         <button class="x-btn" data-action="extra-del" data-meal="${m.id}" data-id="${x.id}" aria-label="Tirar sugestão">×</button>
