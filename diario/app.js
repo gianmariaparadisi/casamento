@@ -93,6 +93,11 @@ for (const f of (window.SNACK_FOODS || [])) {
   const id = 'b:' + slug(f.n), m = 100 / f.u, r = v => Math.round(v * m * 10) / 10;
   if (!BASE[id]) BASE[id] = {id, n: f.n, k: r(f.k), p: r(f.p), c: r(f.c), g: r(f.g), u: f.u, un: f.un, base: true, fam: f.fam};
 }
+// IBGE (POF 2008-2009): preparações (cozido, frito, molho…) agrupadas por alimento
+for (const [n, fam, k, p, c, g] of (window.IBGE_FOODS || [])) {
+  const id = 'b:' + slug(n);
+  if (!BASE[id]) BASE[id] = {id, n, k, p, c, g, u: null, un: '', base: true, ibge: true, fam: fam || undefined};
+}
 // TACO completa: entra na busca sem sobrescrever os alimentos do plano
 for (const [n, grp, k, p, c, g] of (window.TACO_FOODS || [])) {
   const id = 'b:' + slug(n);
@@ -644,7 +649,7 @@ function pickFood(title, onPick, opts = {}) {
     else {
       const words = t.split(/\s+/);
       list = allFoods().filter(f => words.every(w => norm(f.n).includes(w)))
-        .sort((a, b) => (norm(a.n).indexOf(words[0]) - norm(b.n).indexOf(words[0])) || (a.taco ? 1 : 0) - (b.taco ? 1 : 0) || a.n.length - b.n.length);
+        .sort((a, b) => (norm(a.n).indexOf(words[0]) - norm(b.n).indexOf(words[0])) || ((a.taco ? 1 : 0) + (a.ibge ? 2 : 0)) - ((b.taco ? 1 : 0) + (b.ibge ? 2 : 0)) || a.n.length - b.n.length);
     }
     if (t) { // família: o nome do grupo também acha as variações (ex.: "pizza", "mc")
       const words = t.split(/\s+/), have = new Set(list.map(f => f.id));
