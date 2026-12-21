@@ -352,7 +352,7 @@ function pbar(label, val, target, unit, key, round, compact) {
     <div class="pb-h"><span class="pb-l"><i class="dot ${key}"></i>${label}</span><span class="pb-v">${f(val)} / ${f(target)}${unit} <b>${stxt}</b></span></div>
     <div class="pb-t"><span style="width:${Math.min(pct, SCALE) / SCALE * 100}%"></span><i style="left:${100 / SCALE * 100}%"></i></div></div>`;
 }
-const openMeals = {}, openSubs = {};
+const openMeals = {}, openSubs = {}, moreOpen = {};
 // quantidade do item do plano no dia (pode ter sido reduzida para equilibrar)
 // opção do item usada no ajuste do dia (o assistente usa o alimento que ele tem comido nesse item)
 const planOi = (date, it) => { const o = ((S.days[date] || {}).adjO || {})[it.id]; return o != null && it.opts[o] && food(it.opts[o].f) ? o : 0; };
@@ -471,8 +471,9 @@ function mealCardHtml(date, m, forceOpen) {
     if (skipList.length) html += `<div class="skipped">Tirado de hoje: ${skipList.map(it => `<button data-action="unadj" data-item="${it.id}">${esc(food(it.opts[0].f).n)} ↺</button>`).join(' ')}</div>`;
     html += `<div class="meal-actions">
         ${pending.length + ((day.extra || {})[m.id] || []).length > 1 ? `<button class="btn green sm" data-action="eat-all" data-meal="${m.id}">✓ Comi tudo</button>` : ''}
-        <button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro</button>
-        <button class="btn sm" data-action="free-meal" data-meal="${m.id}">Refeição livre</button>
+        ${moreOpen['m:' + m.id] ? `<button class="btn soft sm" data-action="add-food" data-meal="${m.id}">+ Outro alimento</button>
+        <button class="btn sm" data-action="free-meal" data-meal="${m.id}">Refeição livre</button>` : ''}
+        <button class="btn sm more-b" data-action="more" data-k="m:${m.id}" aria-label="Mais opções">${moreOpen['m:' + m.id] ? '×' : '⋯'}</button>
       </div></div></section>`;
   return html;
 }
@@ -1327,6 +1328,25 @@ function goalRow(label, val, should, goal, unit, key, f = fmt0) {
     <div class="gr-t"><span style="width:${pct}%"></span>${should > 0 && should < goal ? `<i style="left:${mark}%"></i>` : ''}</div>
     <div class="gr-s">${txt}</div></div>`;
 }
+// lista de tarefas do dia: bolinha → check; ao marcar pergunta o que fez
+const supps = () => S.settings.supps || (S.settings.supps = isGian() ? ['Creatina'] : []);
+function todoRow(kind, done, label, detail, i) {
+  return `<button class="td ${done ? 'done' : ''}" data-action="todo" data-k="${kind}" ${i != null ? `data-i="${i}"` : ''}>
+    <span class="td-c">${done ? '✓' : ''}</span><span class="td-l">${label}</span>${detail ? `<span class="td-d">${detail}</span>` : ''}</button>`;
+}
+function gymSheet() {
+  const pt = plannedTraining(cur.date);
+  openSheet(`<h2>O que você treinou?</h2>
+    <div class="chips">${GYM_TYPES.map(g => `<button class="chip ${pt?.label === g ? 'on' : ''}" data-action="gym-done" data-t="${g}">${g}</button>`).join('')}</div>`);
+}
+function cardioSheet() {
+  const types = cardioTypes();
+  openSheet(`<h2>Qual aeróbico?</h2>
+    <div class="chips">${types.slice(0, 6).map(t => `<button class="chip ${t === lastCardioType() ? 'on' : ''}" data-action="cardio-pick" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <div class="row" style="margin-top:10px"><input class="input" id="cs-type" list="cs-types" value="${esc(lastCardioType())}" style="flex:2"><input class="input" id="cs-min" inputmode="numeric" value="${S.settings.cardioMin || 30}" style="flex:1;min-width:60px"><span class="muted">min</span></div>
+    <datalist id="cs-types">${types.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <div class="row" style="margin-top:14px"><div class="spacer"></div><button class="btn primary" data-action="cardio-done">Salvar</button></div>`);
+}
 function renderHome() {
   const t = todayISO(), day = getDay(t), tot = dayTotal(day);
   const plan = dayGoal(t), carryA = carryDelta(t);
@@ -1369,38 +1389,24 @@ function renderHome() {
   <section class="card goals">
     <h2>Metas do dia <span class="sub">agora ${String(Math.floor(nowMin / 60)).padStart(2, '0')}:${String(nowMin % 60).padStart(2, '0')}</span></h2>
     ${goalRow('Água', water / 1000, wGoal / 1000 * dayFrac(nowMin), wGoal / 1000, ' L', 'w', fmt1)}
-    <div class="gr ${day.gym ? 'ok' : ''}"><div class="gr-h"><span><i class="dot m"></i>Musculação</span><span>${gymTxt}</span></div></div>
-    ${cardioGoal ? goalRow('Aeróbico', cmin, cardioGoal * dayFrac(nowMin), cardioGoal, ' min', 'a') : `<div class="gr"><div class="gr-h"><span><i class="dot a"></i>Aeróbico</span><span>${cmin ? cmin + ' min ✓' : 'livre hoje'}</span></div></div>`}
-    ${goalRow('Calorias', tot.k, shouldPlan.k, plan.k, ' kcal', 'k')}
+    <div class="todo">
+      ${todoRow('gym', day.gym === true, 'Musculação', day.gym === true ? esc(day.gymT || 'feito') : !pt ? '' : pt.label ? esc(pt.label) + (pt.deload ? ' · deload' : '') : 'hoje é descanso')}
+      ${todoRow('cardio', cmin > 0, 'Aeróbico', cmin ? (day.cardio || []).map(c => `${esc(c.t)} ${c.min} min`).join(' · ') : cardioGoal ? `meta ${cardioGoal} min` : 'livre hoje')}
+      ${supps().map((sp, i) => todoRow('supp', !!(day.supp || {})[sp], esc(sp), '', i)).join('')}
+    </div>
+    <div data-action="more" data-k="macros" class="tap">${goalRow('Calorias', tot.k, shouldPlan.k, plan.k, ' kcal', 'k')}<div class="gr-s">${moreOpen.macros ? 'esconder macros ▴' : 'ver proteína, carbo e gordura ▾'}</div></div>
     ${carryA.k ? `<div class="small muted" style="margin-top:6px">Meta de hoje ajustada pelos dias anteriores: ${carryTxt(carryA)}</div>` : ''}
-    <div class="gr-macros">${['p', 'c', 'g'].map(m => `<div><span>${({p: 'Prot.', c: 'Carbo', g: 'Gord.'})[m]}</span><b>${fmt0(tot[m])}</b><small>agora ${fmt0(shouldPlan[m])} · meta ${fmt0(plan[m])} g</small></div>`).join('')}</div>
+    ${!moreOpen.macros ? '' : `<div class="gr-macros">${['p', 'c', 'g'].map(m => `<div><span>${({p: 'Prot.', c: 'Carbo', g: 'Gord.'})[m]}</span><b>${fmt0(tot[m])}</b><small>agora ${fmt0(shouldPlan[m])} · meta ${fmt0(plan[m])} g</small></div>`).join('')}</div>`}
   </section>
 
   ${remind.length ? `<section class="reminders">${remind.map(([cls, txt, act, a1, a2, lab]) => `<div class="rem ${cls}"><span>${cls === 'warn' ? '!' : '•'}</span><div>${txt}</div>${act ? `<button class="btn sm" data-action="${act}" ${act === 'go' ? `data-area="${a1}" data-sub="${a2}"` : `data-d="${a1}"`}>${lab}</button>` : ''}</div>`).join('')}</section>` : ''}
 
   <section class="card">
     <h2>Água <span class="sub">${fmt1(water / 1000)} de ${fmt1(wGoal / 1000)} L</span></h2>
-    <div class="row">${[250, 500, 750].map(ml => `<button class="btn soft sm" data-action="water" data-ml="${ml}">+${ml} ml</button>`).join('')}<div class="spacer"></div>${water ? '<button class="btn sm" data-action="water" data-ml="-250" aria-label="Tirar 250 ml">−</button>' : ''}</div>
+    <div class="row"><button class="btn soft sm" data-action="water" data-ml="250">+250 ml</button>${moreOpen.water ? `${[500, 750].map(ml => `<button class="btn soft sm" data-action="water" data-ml="${ml}">+${ml} ml</button>`).join('')}${water ? '<button class="btn sm" data-action="water" data-ml="-250" aria-label="Tirar 250 ml">−</button>' : ''}` : ''}<button class="btn sm more-b" data-action="more" data-k="water" aria-label="Mais opções">${moreOpen.water ? '×' : '⋯'}</button></div>
   </section>
 
-  <section class="card">
-    <div class="eyebrow">Treino</div><h2 style="margin-bottom:2px">${tt.head}</h2><div class="small ${tt.warn ? 'pend' : 'muted'}" style="margin-bottom:10px">${tt.sub}</div>
-    <div class="row wrap">
-      <div class="seg" role="group" aria-label="Treinou musculação?">
-        <button class="${day.gym === true ? 'on yes' : ''}" data-action="gym" data-v="1">${pt && !pt.label ? 'Treinei mesmo assim' : 'Treinei'}</button>
-        <button class="${day.gym === false ? 'on' : ''}" data-action="gym" data-v="0">${pt && !pt.label ? 'Descansei' : 'Não treinei'}</button>
-      </div>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <button class="btn soft sm" data-action="quick-cardio">+ ${S.settings.cardioMin || 30} min ${esc(lastCardioType())}</button>
-      ${cmin ? `<span class="chip-s ok">aeróbico ${cmin} min</span>` : ''}</div>
-    <div class="row" style="margin-top:8px">
-      <input class="input" id="c-type" list="cardio-types" placeholder="Outro aeróbico" style="flex:2">
-      <input class="input" id="c-min" inputmode="numeric" placeholder="min" style="flex:1;min-width:60px">
-      <button class="btn primary" data-action="add-cardio">+</button>
-    </div>
-    <datalist id="cardio-types">${cardioTypes().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-  </section>
+
 
   <div class="section-title">Próxima refeição</div>
   ${next ? mealCardHtml(t, next, true) : '<section class="card"><b>Todas as refeições de hoje registradas ✓</b></section>'}
@@ -1710,6 +1716,10 @@ function renderSettings() {
   <section class="card"><h2>Refeições</h2>
     ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
     <button class="linkish" data-action="add-meal">+ Refeição</button></section>
+  <section class="card"><h2>Suplementos</h2>
+    <div class="small muted" style="margin-bottom:8px">Aparecem como tarefas do dia na tela Hoje.</div>
+    ${supps().map((sp, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-supp="${i}" value="${esc(sp)}"><button class="x-btn" data-action="del-supp" data-i="${i}" aria-label="Remover">×</button></div>`).join('')}
+    <button class="linkish" data-action="add-supp">+ Suplemento</button></section>
   <div class="section-title">Corpo</div>
   <section class="card"><h2>Balanças</h2>
     <div class="small muted" style="margin-bottom:8px">O peso de cada balança fica separado, porque cada uma tem seu erro.</div>
@@ -1842,6 +1852,23 @@ document.addEventListener('click', ev => {
       if (el.dataset.v !== 'gian') toast('Comece montando seu plano em Dieta › Plano');
       break;
     }
+    case 'more': moreOpen[el.dataset.k] = !moreOpen[el.dataset.k]; render(); break;
+    case 'todo': {
+      const k = el.dataset.k, d0 = getDay(date);
+      if (k === 'gym') { if (d0.gym === true) { const b4 = {gym: d0.gym, gymT: d0.gymT}; editDay(date, d => { delete d.gym; delete d.gymT; }); render(); toast('Desmarcado', () => { editDay(date, d => Object.assign(d, b4)); render(); }); } else gymSheet(); }
+      else if (k === 'cardio') { if ((d0.cardio || []).length) { const b4 = d0.cardio; editDay(date, d => { d.cardio = []; }); render(); toast('Aeróbico desmarcado', () => { editDay(date, d => { d.cardio = b4; }); render(); }); } else cardioSheet(); }
+      else if (k === 'supp') { const n = supps()[+el.dataset.i]; editDay(date, d => { d.supp ||= {}; if (d.supp[n]) delete d.supp[n]; else d.supp[n] = true; }); render(); }
+      break;
+    }
+    case 'gym-done': editDay(date, d => { d.gym = true; d.gymT = el.dataset.t; }); closeSheet(); render(); break;
+    case 'cardio-pick': $('#cs-type').value = el.dataset.t; document.querySelectorAll('#sheet .chip').forEach(c => c.classList.toggle('on', c === el)); break;
+    case 'cardio-done': {
+      const t = $('#cs-type').value.trim() || lastCardioType(), m = num($('#cs-min').value);
+      if (!m || m <= 0) { toast('Informe os minutos'); break; }
+      editDay(date, d => (d.cardio ||= []).push({id: uid(), t, min: r0(m)})); closeSheet(); render(); break;
+    }
+    case 'add-supp': supps().push('Novo suplemento'); S.settings.u = now(); save(); render(); break;
+    case 'del-supp': supps().splice(+el.dataset.i, 1); S.settings.u = now(); save(); render(); break;
     case 'home-scale': localStorage.setItem('diario-scale', el.dataset.id); render(); break;
     case 'add-scale': {
       const id = 's' + uid().slice(0, 6);
@@ -2107,6 +2134,7 @@ document.addEventListener('change', ev => {
     toast(v == null ? 'Removido' : 'Salvo');
     return;
   }
+  if (t.dataset.supp != null) { const v = t.value.trim(); if (v) { supps()[+t.dataset.supp] = v; S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.dataset.scaleName) { const sc = scales().find(x => x.id === t.dataset.scaleName), v = t.value.trim(); if (sc && v) { sc.n = v; S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 'import-file' && t.files[0]) { t.files[0].text().then(importData); return; }
   if (t.id === 's-cmin' || t.id === 's-cdays') { const v = num(t.value); if (v) { S.settings[t.id === 's-cmin' ? 'cardioMin' : 'cardioDays'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }

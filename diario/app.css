@@ -484,3 +484,15 @@ body.welcome #tabs, body.welcome .top { display: none; }
 .comp-tg { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; }
 .comp.closed { padding-bottom: 10px; }
 .comp.closed .comp-h { margin-bottom: 0; }
+.todo { display: flex; flex-direction: column; margin: 4px 0 6px; border-top: 1px solid var(--line); }
+.td { display: flex; align-items: center; gap: 10px; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 0; text-align: left; font: inherit; color: var(--text); width: 100%; }
+.td-c { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--faint); flex: none; display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 800; }
+.td-l { font-weight: 650; font-size: 15px; }
+.td-d { margin-left: auto; font-size: 13px; color: var(--muted); text-align: right; }
+.td.done .td-c { background: var(--accent-btn); border-color: var(--accent-btn); }
+.td.done .td-l { text-decoration: line-through; color: var(--muted); font-weight: 500; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips .chip { font-size: 15px; padding: 8px 14px; }
+.chips .chip.on { background: var(--accent-soft); border-color: var(--accent-btn); color: var(--accent); font-weight: 650; }
+.more-b { min-width: 40px; }
+.tap { cursor: pointer; }
