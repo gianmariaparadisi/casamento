@@ -983,9 +983,9 @@ const mealTime = m => { const x = m.name.match(/(\d{1,2}):(\d{2})/); return x ? 
 const freeCount = (from, to) => Object.keys(S.days).filter(d => d >= from && d <= to).reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0);
 const planDayTotal = () => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id)), ZERO);
 // Equilibrar entre dias (opcional): o que passou ou faltou de carbo e gordura num dia é dividido
-// nos 3 dias seguintes, com teto de 15% da meta por dia. Vale para os 3 macros e conta a refeição livre
+// nos 3 dias seguintes, com teto de 20% da meta por dia. Vale para os 3 macros e conta a refeição livre
 // (enquanto ela estiver com macros pendentes, aquela refeição fica fora da conta).
-const CARRY_DAYS = 3, CARRY_CAP = 0.15;
+const CARRY_DAYS = 3, CARRY_CAP = 0.20;
 function dayDev(d) {
   const x = S.days[d];
   if (!x || !dayHasFood(x)) return {p: 0, c: 0, g: 0};
@@ -1002,6 +1002,7 @@ function carryDelta(date) {
   const plan = planDayTotal(), out = {p: 0, c: 0, g: 0};
   for (let i = 1; i <= CARRY_DAYS; i++) { const d = addDays(date, -i); if (d < from) break; const v = dayDev(d); for (const m of ['p', 'c', 'g']) out[m] -= v[m] / CARRY_DAYS; }
   for (const m of ['p', 'c', 'g']) { const cap = plan[m] * CARRY_CAP; out[m] = Math.max(-cap, Math.min(cap, Math.round(out[m]))); }
+  out.p = Math.max(0, out.p); // proteína é piso: excesso não baixa a meta
   out.k = out.p * 4 + out.c * 4 + out.g * 9;
   return (carryMemo[date] = out);
 }
@@ -1091,6 +1092,8 @@ function compState(date) {
     // sugestões aceitas e ainda não comidas
     for (const x of ((day.extra || {})[m.id] || [])) { const f = food(x.f); if (f) sub(macrosOf(f, x.q)); }
   }
+  // proteína é piso: sobra de proteína não vira sugestão de reduzir
+  if (def.p < 0) { def.k -= def.p * 4; def.p = 0; }
   const short = def.p >= 5 || def.c >= 10 || def.g >= 5, over = def.p <= -8 || def.c <= -10 || def.g <= -5;
   if (!short && !over) return null;
   const remaining = meals.filter(x => !past.includes(x) && !freeOf(day, x.id));
@@ -1740,7 +1743,7 @@ function renderSettings() {
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
     <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div>
     <label class="row" style="margin-top:12px;gap:10px;align-items:flex-start"><input type="checkbox" id="s-carry" ${st.carry ? 'checked' : ''} style="margin-top:3px">
-      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de proteína, carbo e gordura num dia é dividido nos 3 dias seguintes (até 15% da meta por dia). A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
+      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de proteína, carbo e gordura num dia é dividido nos 3 dias seguintes (até 20% da meta por dia). Proteína é piso: o que passou não reduz a meta, só o que faltou aumenta. A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
   ${isGian() ? '' : '<!--'}<section class="card"><h2>Plano do nutricionista</h2>
     <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
     <button class="btn" data-action="reload-plan">Recarregar plano</button></section>${isGian() ? '' : '-->'}
@@ -1771,7 +1774,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 42 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 43 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
