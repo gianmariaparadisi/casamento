@@ -62,20 +62,19 @@ function defaultState() {
       cardioDays: 5,
       freeMax: 2,
       meals: DEFAULT_MEALS,
-      split: {1: 'Inferiores', 2: 'Superiores', 3: '', 4: 'Legs', 5: 'Pull', 6: 'Push', 0: ''},
-      splitStart: '2027-01-04',
-      deloads: ['2027-02-08', '2027-03-15', '2027-04-19', '2027-05-24', '2027-06-28', '2027-08-02', '2027-09-06', '2027-10-11', '2027-11-15', '2027-12-20'],
+      split: {1: '', 2: '', 3: '', 4: '', 5: '', 6: '', 0: ''},
+      splitStart: '',
+      deloads: [],
     },
   };
 }
 let S, carryMemo = {};
-// primeira vez neste aparelho: pergunta de quem é o diário antes de carregar o plano e as medidas do Gian
+// primeira vez neste aparelho: tela de boas-vindas (começar do zero ou importar um backup)
 const FIRST_RUN = !localStorage.getItem(STORE_KEY);
 try { S = JSON.parse(localStorage.getItem(STORE_KEY)) || defaultState(); } catch { S = defaultState(); }
 S = Object.assign(defaultState(), S);
 S.settings = Object.assign(defaultState().settings, S.settings);
-if (!FIRST_RUN && !S.settings.owner && (S.presetV || Object.keys(S.days).length)) S.settings.owner = 'gian';
-const isGian = () => S.settings.owner === 'gian';
+if (!FIRST_RUN && !S.settings.owner) S.settings.owner = 'eu';
 
 function save() {
   carryMemo = {};
@@ -110,29 +109,6 @@ const allFoods = () => {
   return Object.values(out).sort((a, b) => a.n.localeCompare(b.n, 'pt-BR'));
 };
 
-// Carrega o plano do nutricionista (plano-nutri.js) como refeições e itens do plano.
-function applyNutriPlan(force) {
-  const P = window.PLANO_NUTRI;
-  if (!P) return false;
-  if (!force && (S.presetV || 0) >= P.versao) return false;
-  const hasOwnPlan = Object.values(S.plan.meals).some(a => a.length);
-  if (!force && hasOwnPlan && !S.presetV) { S.presetV = P.versao; save(); return false; }
-  const used = new Set(Object.values(S.days).flatMap(d => Object.entries(d.meals || {}).filter(([, a]) => a.length).map(([k]) => k)));
-  const ids = new Set(P.refeicoes.map(r => r.id));
-  S.settings.meals = [...P.refeicoes.map(r => ({id: r.id, name: r.name})), ...S.settings.meals.filter(m => used.has(m.id) && !ids.has(m.id))];
-  S.plan.meals = {};
-  const fid = n => { const id = 'b:' + slug(n); return food(id) ? id : (allFoods().find(f => f.n === n) || {}).id; };
-  for (const r of P.refeicoes) {
-    S.plan.meals[r.id] = r.itens.map(([n, q, subs = []], i) => ({
-      id: `${r.id}-${i}`,
-      opts: [[n, q], ...subs].map(([sn, sq]) => ({f: fid(sn), q: sq})).filter(o => o.f),
-    })).filter(it => it.opts.length);
-  }
-  for (const its of Object.values(S.plan.meals)) for (const it of its) normPlanItem(it);
-  S.plan.u = now(); S.settings.u = now(); S.presetV = P.versao; S.planNorm = 1;
-  save();
-  return true;
-}
 // Acerta as gramas das substituições para equivalerem de verdade. Compara pelo macro principal do grupo
 // (proteína, carbo ou gordura; kcal se o grupo for misto), usa a mediana do grupo como referência e mexe
 // só em quem destoa mais de 15%, inclusive a opção prescrita se ela for a diferente.
@@ -159,34 +135,8 @@ function normPlanItem(it) {
     x.o.q = q >= 20 ? Math.max(5, Math.round(q / 5) * 5) : Math.max(1, Math.round(q));
   }
 }
-if (isGian()) applyNutriPlan(false);
 if (!S.planNorm) { for (const its of Object.values(S.plan.meals || {})) for (const it of its) normPlanItem(it); S.planNorm = 1; save(); }
 
-// medidas existentes (medidas.js): avaliação do nutricionista e série própria (JP7)
-function seedMeasures() {
-  S.seeded = S.seeded || {nutri: [], eu: false};
-  S.assess = S.assess || [];
-  let changed = false;
-  const dayRef = d => S.days[d] || (S.days[d] = {meals: {}, cardio: [], u: 1});
-  for (const a of (window.AVALIACOES_NUTRI || [])) {
-    if (S.seeded.nutri.includes(a.data)) continue;
-    if (!S.assess.some(x => x.data === a.data)) S.assess.push(JSON.parse(JSON.stringify(a)));
-    const d = dayRef(a.data);
-    if (d.wN == null && a.v.peso) d.wN = a.v.peso;
-    if (d.bfN == null && a.v.gordura) d.bfN = a.v.gordura;
-    S.seeded.nutri.push(a.data); changed = true;
-  }
-  if (!S.seeded.eu && window.MEDIDAS_EU) {
-    for (const [data, w, bf] of window.MEDIDAS_EU) {
-      const d = dayRef(data);
-      if (d.w == null && w) d.w = w;
-      if (d.bfS == null && bf) d.bfS = bf;
-    }
-    S.seeded.eu = true; changed = true;
-  }
-  if (changed) save();
-}
-if (isGian()) seedMeasures();
 
 const blankDay = () => ({meals: {}, cardio: [], u: 0});
 const getDay = date => S.days[date] || blankDay();
@@ -304,12 +254,12 @@ function setDate(d) {
 }
 function renderWelcome() {
   document.body.classList.add('welcome');
-  view.innerHTML = `<div class="home-head"><div class="eyebrow">Bem-vindo</div><h1>De quem é este diário?</h1></div>
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Bem-vindo</div><h1>Diário de dieta e treino</h1></div>
   <section class="card">
-    <button class="btn primary wide" data-action="owner" data-v="gian">Sou o Gian</button>
-    <div class="small muted" style="margin:6px 0 16px">Carrega o plano do nutricionista dele e as medidas já registradas.</div>
-    <button class="btn wide" data-action="owner" data-v="outro">Sou outra pessoa</button>
-    <div class="small muted" style="margin-top:6px">Começa em branco. Você monta seu plano em Dieta › Plano, cria suas balanças e ajusta o treino em Ajustes. Os dados ficam só neste aparelho.</div>
+    <label class="btn primary wide">Importar meu backup<input type="file" id="import-file" accept="application/json,.json" hidden></label>
+    <div class="small muted" style="margin:6px 0 16px">Já usa o diário? Escolha o arquivo exportado em Ajustes › Exportar dados: volta tudo, com plano, balanças, treino e histórico.</div>
+    <button class="btn wide" data-action="owner" data-v="eu">Começar do zero</button>
+    <div class="small muted" style="margin-top:6px">Você monta seu plano em Dieta › Plano, cria suas balanças e ajusta o treino em Ajustes. Os dados ficam só neste aparelho.</div>
   </section>`;
 }
 function render() {
@@ -1575,7 +1525,7 @@ function goalRow(label, val, should, goal, unit, key, f = fmt0) {
     <div class="gr-s">${txt}</div></div>`;
 }
 // lista de tarefas do dia: bolinha → check; ao marcar pergunta o que fez
-const supps = () => S.settings.supps || (S.settings.supps = isGian() ? ['Creatina'] : []);
+const supps = () => S.settings.supps || (S.settings.supps = []);
 function todoRow(kind, done, label, detail, i) {
   return `<button class="td ${done ? 'done' : ''}" data-action="todo" data-k="${kind}" ${i != null ? `data-i="${i}"` : ''}>
     <span class="td-c">${done ? '✓' : ''}</span><span class="td-l">${label}</span>${detail ? `<span class="td-d">${detail}</span>` : ''}</button>`;
@@ -1782,7 +1732,7 @@ function renderEvo() {
     <div class="evo-chips">${chips}</div><div class="range">${rangeBtns}</div>`;
   if (all) html += `<section class="card"><h2>Calorias por dia <span class="sub">últimos 7 dias</span></h2>${kcalBars(7)}</section>${monthCard()}`;
   if (want('peso')) html += card('Peso', 'kg', weightChart('e-w', start, 'Sem pesagens no período.'));
-  if (want('gordura')) html += card('Gordura corporal', '%', lineChart('e-bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Eu (JP7)', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Sem medidas no período.', minPad: 0.3}));
+  if (want('gordura')) html += card('Gordura corporal', '%', lineChart('e-bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Minha medição', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Sem medidas no período.', minPad: 0.3}));
   if (want('kcal')) {
     const s = evoSeries(start, d => food(d) ? dayTotal(d).k : null);
     html += card('Calorias', `kcal ${per(s)}`, lineChart('e-k', [{name: 'kcal', color: 'var(--series-1)', pts: s.pts.map(p => ({...p, y: Math.round(p.y)}))}], {label: 'Calorias', empty: 'Sem dieta registrada no período.', minPad: 50}) + planNote('k'));
@@ -1858,7 +1808,7 @@ function renderProgress() {
     <section class="card"><h2>Treinos <span class="sub">últimas 8 semanas</span></h2>${trainingCalendar()}</section>`;
   } else {
     html += `<section class="card"><h2>Peso <span class="sub">kg</span></h2>${weightChart('w', start, 'Registre o peso em Medidas.')}</section>
-    <section class="card"><h2>Gordura corporal <span class="sub">%</span></h2>${lineChart('bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Eu (JP7)', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Registre o % de gordura em Medidas.', minPad: 0.3})}
+    <section class="card"><h2>Gordura corporal <span class="sub">%</span></h2>${lineChart('bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Minha medição', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Registre o % de gordura em Medidas.', minPad: 0.3})}
     <div class="small muted" style="margin-top:6px">Cada série é uma fonte diferente (balança e protocolo). Compare cada linha com ela mesma.</div></section>`;
   }
   html += `<section class="card"><h2>Histórico <span class="sub">toque para abrir o dia</span></h2>${historyTable(start)}</section>`;
@@ -1953,12 +1903,9 @@ function renderSettings() {
   <section class="card"><h2>Metas</h2><div class="grid2">
     <div class="field"><label for="s-water">Água por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || 3000}"></div>
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
-    <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div>
+    <div class="small muted" style="margin-top:6px">Calorias e macros seguem o plano da aba Dieta › Plano.</div>
     <label class="row" style="margin-top:12px;gap:10px;align-items:flex-start"><input type="checkbox" id="s-carry" ${st.carry ? 'checked' : ''} style="margin-top:3px">
       <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de carbo e gordura num dia é compensado no dia seguinte, até 20% da meta. Se passar disso, divide em 2 dias; se ainda passar, em 3. Proteína é piso: se passar, a meta de proteína não cai, e as kcal a mais saem do carbo e da gordura. A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
-  ${isGian() ? '' : '<!--'}<section class="card"><h2>Plano do nutricionista</h2>
-    <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
-    <button class="btn" data-action="reload-plan">Recarregar plano</button></section>${isGian() ? '' : '-->'}
   <section class="card"><h2>Refeições</h2>
     ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
     <button class="linkish" data-action="add-meal">+ Refeição</button></section>
@@ -1986,7 +1933,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 57 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 58 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -2015,6 +1962,8 @@ function importData(text) {
   let inc;
   try { inc = JSON.parse(text); } catch { toast('Arquivo inválido'); return; }
   if (!inc || !inc.days) { toast('Esse arquivo não parece um backup do diário'); return; }
+  const blank = !Object.keys(S.days).length && !Object.values(S.plan.meals || {}).some(a => a.length);
+  if (blank) { S.plan.u = 0; S.settings.u = 0; }
   let n = 0;
   for (const [d, day] of Object.entries(inc.days)) {
     if (!S.days[d] || (day.u || 0) > (S.days[d].u || 0)) { S.days[d] = day; n++; }
@@ -2024,7 +1973,9 @@ function importData(text) {
   }
   if (inc.plan && (inc.plan.u || 0) > (S.plan.u || 0)) S.plan = inc.plan;
   for (const x of inc.assess || []) if (!(S.assess ||= []).some(y => y.data === x.data)) S.assess.push(x);
-  if (inc.settings && (inc.settings.u || 0) > (S.settings.u || 0)) S.settings = Object.assign(defaultState().settings, inc.settings);
+  if (inc.settings && (inc.settings.u || 0) >= (S.settings.u || 0)) S.settings = Object.assign(defaultState().settings, inc.settings);
+  if (inc.planNorm) S.planNorm = 1;
+  S.settings.owner = S.settings.owner || 'eu';
   save();
   toast(`Importado: ${n} dias atualizados`);
   render();
@@ -2091,11 +2042,8 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'owner': {
-      S.settings.owner = el.dataset.v; S.settings.u = now();
-      if (el.dataset.v === 'gian') { applyNutriPlan(true); seedMeasures(); }
-      else { S.settings.split = {1: '', 2: '', 3: '', 4: '', 5: '', 6: '', 0: ''}; S.settings.deloads = []; S.settings.scales = [{id: 'nutri', n: 'Nutricionista', f: 'wN'}, {id: 'eu', n: 'Minha balança', f: 'w'}]; }
-      save(); render();
-      if (el.dataset.v !== 'gian') toast('Comece montando seu plano em Dieta › Plano');
+      S.settings.owner = el.dataset.v; S.settings.u = now(); save(); render();
+      toast('Comece montando seu plano em Dieta › Plano');
       break;
     }
     case 'more': moreOpen[el.dataset.k] = !moreOpen[el.dataset.k]; render(); break;
@@ -2319,7 +2267,6 @@ document.addEventListener('click', ev => {
       sheetCtx.confirmLabel = 'Adicionar';
       break;
     }
-    case 'reload-plan': applyNutriPlan(true); render(); toast('Plano do nutricionista recarregado'); break;
 
     case 'gym': {
       const v = el.dataset.v === '1';

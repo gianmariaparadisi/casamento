@@ -1,6 +1,6 @@
 // Funciona offline: com internet busca sempre a versão nova; sem internet usa a cópia guardada.
-const CACHE = 'diario-v57';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'foods.js', 'taco.js', 'lanches.js', 'ibge.js', 'plano-nutri.js', 'medidas.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png'];
+const CACHE = 'diario-v58';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'foods.js', 'taco.js', 'lanches.js', 'ibge.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   // cache: 'reload' ignora o cache HTTP do navegador (o GitHub Pages guarda por 10 min)
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));
