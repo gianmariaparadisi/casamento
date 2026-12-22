@@ -1194,9 +1194,18 @@ function compState(date) {
   const remaining = open.filter(x => !off[x.id]);
   for (const m of meals) if (!past.includes(m) && !remaining.includes(m)) for (const k of ['k', 'p', 'c', 'g']) ext[k] += own[m.id][k];
   const def = {...ext}; for (const m of remaining) for (const k of ['k', 'p', 'c', 'g']) def[k] += own[m.id][k];
-  const cs = {def: protFloor(def), ext, own, next: remaining[0] || null, remaining, open};
+  const cs = {def: protFloor(def), raw: def, ext, own, next: remaining[0] || null, remaining, open};
   if (!remaining.length) return open.length && !shareOk(cs.def) ? {...cs, allOff: true} : null;
-  if (remaining.every(m => shareOk(mealShare(cs, m.id)))) return null;
+  const dayOk = shareOk(cs.def);
+  if (dayOk && remaining.every(m => shareOk(mealShare(cs, m.id)))) return null;
+  if (!remaining.some(m => mealOpts(date, cs, m.id).length)) {
+    if (dayOk) return null;
+    // a parte de cada refeição ficou pequena demais para virar sugestão, mas somadas o dia não fecha:
+    // o saldo inteiro vai para uma refeição só (a maior que tiver uma troca que resolva)
+    for (const m of [...remaining].sort((x, y) => planMealTotal(y.id).k - planMealTotal(x.id).k)) {
+      cs.whole = m.id; if (mealOpts(date, cs, m.id).length) break; cs.whole = null;
+    }
+  }
   return cs;
 }
 // Procura 1 ou 2 ajustes (adicionar alimento e/ou comer menos de um item do plano da próxima refeição)
@@ -1335,6 +1344,7 @@ function liveAdj(date) {
 // parte "de fora" (refeições passadas + ontem) que cabe a cada refeição, proporcional ao tamanho.
 // Se a parte de uma refeição é pequena demais para virar sugestão, passa para a próxima (a última fica com o resto).
 function extPart(cs, mid) {
+  if (cs.whole) { const o = cs.own[mid] || {k: 0, p: 0, c: 0, g: 0}, r = mid === cs.whole ? cs.raw : {k: 0, p: 0, c: 0, g: 0}; return {k: r.k - o.k, p: r.p - o.p, c: r.c - o.c, g: r.g - o.g}; }
   const Z = {k: 0, p: 0, c: 0, g: 0}, tot = cs.remaining.reduce((t, m) => t + (planMealTotal(m.id).k || 1), 0);
   let acc = {...Z};
   for (let i = 0; i < cs.remaining.length; i++) {
@@ -1902,7 +1912,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 55 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 56 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
