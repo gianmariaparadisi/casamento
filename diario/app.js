@@ -259,7 +259,7 @@ function renderWelcome() {
     <label class="btn primary wide">Importar meu backup<input type="file" id="import-file" accept="application/json,.json" hidden></label>
     <div class="small muted" style="margin:6px 0 16px">Já usa o diário? Escolha o arquivo exportado em Ajustes › Exportar dados: volta tudo, com plano, balanças, treino e histórico.</div>
     <button class="btn wide" data-action="owner" data-v="eu">Começar do zero</button>
-    <div class="small muted" style="margin-top:6px">Você monta seu plano em Dieta › Plano, cria suas balanças e ajusta o treino em Ajustes. Os dados ficam só neste aparelho.</div>
+    <div class="small muted" style="margin-top:6px">Você monta seu plano em Dieta › Plano (ou gera por perguntas). Balanças e divisão de treino ficam em Configurações, no fim das abas Medidas e Treino. Os dados ficam só neste aparelho.</div>
   </section>`;
 }
 function render() {
@@ -2100,7 +2100,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 60 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 61 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
