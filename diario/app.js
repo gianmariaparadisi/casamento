@@ -1340,28 +1340,28 @@ function splitQ(x, n) {
 /* ---------- semana da dieta: plano x comido ---------- */
 function dietWeekHtml(t, sel = t) {
   const plan = planDayTotal();
-  const cells = [], stats = {on: 0, prot: 0, n: 0, k: 0};
+  const cells = [], stats = {on: 0, n: 0, k: 0, p: 0, c: 0, g: 0};
   for (let i = 6; i >= 0; i--) {
     const d = addDays(t, -i), x = S.days[d];
     const has = x && dayHasFood(x), tot = has ? dayTotal(x) : null, free = x && Object.keys(x.free || {}).length;
     let cls = '', mark = '';
     // hoje ainda não acabou: aparece o total, mas fica fora da média e sem selo
     if (has && plan.k && d !== todayISO()) {
-      const st = status(tot.k, plan.k).cls;
-      cls = st === 'ok' ? 'ok' : st === 'over' ? 'over' : 'miss';
+      // no plano = até 5% da meta de kcal
+      const r = tot.k / plan.k, st = Math.abs(r - 1) <= 0.05 ? 'ok' : r > 1 ? 'over' : 'miss';
+      cls = st;
       mark = st === 'ok' ? '✓' : st === 'over' ? '+' : '−';
-      stats.n++; stats.k += tot.k; if (st === 'ok') stats.on++;
-      if (tot.p >= plan.p * 0.9) stats.prot++;
+      stats.n++; stats.k += tot.k; stats.p += tot.p; stats.c += tot.c; stats.g += tot.g; if (st === 'ok') stats.on++;
     }
     cells.push(`<button class="tw ${cls} ${d === sel ? 'today' : ''}" data-action="goto-day" data-area="alim" data-d="${d}" aria-label="${shortDate(d)}">
       <span class="tw-d">${WEEKDAYS[parseISO(d).getDay()][0]}</span>
       <span class="tw-l">${has ? (tot.k >= 1000 ? fmt1(tot.k / 1000) + 'k' : fmt0(tot.k)) : '—'}</span>
       <span class="tw-m">${mark}${free ? '<sup>L</sup>' : ''}</span>
-      <i class="${has && tot.p >= plan.p * 0.9 ? 'p' : ''}"></i></button>`);
+</button>`);
   }
-  const lines = stats.n ? [`Dias no plano (±10% das kcal): <b>${stats.on}/${stats.n}</b>`, `Proteína batida: <b>${stats.prot}/${stats.n}</b> · média <b>${fmt0(stats.k / stats.n)} kcal</b>`, `<span class="muted">Só dias completos (${stats.n} ${stats.n === 1 ? 'dia' : 'dias'}); hoje entra amanhã.</span>`] : ['Nenhum dia completo registrado nesta semana ainda.'];
-  return `<div class="tweek">${cells.join('')}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>
-    <div class="legend" style="margin-top:6px"><span><i class="lg-prot"></i>proteína do plano</span><span>L = refeição livre</span><span>toque num dia para abrir</span></div>`;
+  const av = m => fmt0(stats[m] / stats.n);
+  const lines = stats.n ? [`Dias no plano (±5%): <b>${stats.on}/${stats.n}</b>`, `Média: <b>${av('k')} kcal</b> · P ${av('p')} · C ${av('c')} · G ${av('g')} g`] : ['Nenhum dia completo nesta semana ainda.'];
+  return `<div class="tweek">${cells.join('')}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>`;
 }
 
 /* ---------- semana de treino: previsto x feito ---------- */
@@ -1840,7 +1840,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 51 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 52 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
