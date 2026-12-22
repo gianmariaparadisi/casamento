@@ -5,12 +5,12 @@
 
 const STORE_KEY = 'diario-dieta-v1';
 const DEFAULT_MEALS = [
-  {id: 'cafe', name: 'Café da manhã'},
-  {id: 'lanche1', name: 'Lanche da manhã'},
-  {id: 'almoco', name: 'Almoço'},
-  {id: 'lanche2', name: 'Lanche da tarde'},
-  {id: 'jantar', name: 'Jantar'},
-  {id: 'ceia', name: 'Ceia'},
+  {id: 'cafe', name: '07:30 · Café da manhã'},
+  {id: 'lanche1', name: '10:00 · Lanche da manhã'},
+  {id: 'almoco', name: '12:30 · Almoço'},
+  {id: 'lanche2', name: '16:00 · Lanche da tarde'},
+  {id: 'jantar', name: '19:30 · Jantar'},
+  {id: 'ceia', name: '22:00 · Ceia'},
 ];
 const CARDIO_TYPES = ['Esteira (caminhada)', 'Corrida', 'Bicicleta', 'Elíptico', 'Escada', 'Natação', 'Remo', 'Pular corda', 'Caminhada na rua'];
 const GYM_TYPES = ['Inferiores', 'Superiores', 'Legs', 'Pull', 'Push', 'Full body', 'Outro'];
@@ -895,6 +895,10 @@ const GEN = {
   fruit: ['Banana prata', 'Maçã', 'Mamão formosa', 'Pera'],
   yog: ['Iogurte natural integral'],
   whey: ['Whey protein concentrado', 'Queijo cottage'],
+  cottage: ['Queijo cottage', 'Queijo minas frescal', 'Ricota'],
+  bread: ['Pão de forma integral', 'Pão francês', 'Goma de tapioca', 'Cuscuz de milho cozido'],
+  tapioca: ['Goma de tapioca', 'Pão de forma integral', 'Cuscuz de milho cozido'],
+  egg: ['Ovo mexido', 'Ovo inteiro cozido'],
   oil: ['Azeite de oliva'],
   nut: ['Castanha de caju', 'Mix de castanhas', 'Amendoim cru', 'Pasta de amendoim integral'],
 };
@@ -918,7 +922,7 @@ function planGenerate() {
   const wt = {bf: 1, main: 1.4, snack: 0.7}, wsum = meals.reduce((t, m) => t + wt[kind[m.id]], 0);
   const F = n => food('b:' + slug(n)) || allFoods().find(f => f.n === n);
   const rq = q => q >= 20 ? Math.round(q / 5) * 5 : Math.round(q);
-  const out = {};
+  const out = {}; let snackN = 0;
   for (const m of meals) {
     const share = wt[kind[m.id]] / wsum, tg = {p: P * share, c: C * share, g: G * share};
     // itens fixos (folhas, legumes, feijão, iogurte, fruta) e variáveis (proteína, carbo, gordura).
@@ -928,8 +932,14 @@ function planGenerate() {
     const vary = (list, key, min, max) => { if (F(list[0])) items.push({list, q: 0, key, min, max}); };
     const kd = kind[m.id];
     if (kd === 'main') { fix(GEN.leaf, 50, 'k'); fix(GEN.veg, 100, 'k'); fix(GEN.bean, 80, 'c'); vary(GEN.protMain, 'p', 40, 250); vary(GEN.carbMain, 'c', 30, 350); vary(GEN.oil, 'g', 2, 15); }
-    else if (kd === 'bf') { fix(GEN.fruit, 80, 'c'); vary(GEN.protBf, 'p', 50, 100); vary(GEN.whey, 'p', 10, 40); vary(GEN.carbBf, 'c', 15, 100); vary(GEN.nut, 'g', 8, 30); }
-    else { fix(GEN.yog, 170, 'p'); fix(GEN.fruit, 80, 'c'); vary(GEN.whey, 'p', 10, 40); vary(GEN.carbBf, 'c', 15, 60); vary(GEN.nut, 'g', 8, 30); }
+    else if (kd === 'bf') { fix(GEN.fruit, 80, 'c'); vary(GEN.protBf, 'p', 50, 150); vary(GEN.carbBf, 'c', 15, 100); vary(GEN.nut, 'g', 8, 30); }
+    else {
+      // lanches variados: iogurte com fruta e whey; pão com queijo; à noite, tapioca com ovo
+      const n = snackN++, late = (mealTime(m) ?? 0) >= 20 * 60 || /ceia/i.test(m.name);
+      if (late) { vary(GEN.egg, 'p', 50, 150); vary(GEN.tapioca, 'c', 15, 60); vary(GEN.nut, 'g', 8, 30); }
+      else if (n % 2 === 0) { fix(GEN.yog, 170, 'p'); vary(GEN.fruit, 'c', 60, 200); vary(GEN.whey, 'p', 15, 40); vary(GEN.nut, 'g', 8, 30); }
+      else { vary(GEN.cottage, 'p', 30, 150); vary(GEN.bread, 'c', 20, 80); fix(GEN.fruit, 80, 'c'); vary(GEN.nut, 'g', 8, 30); }
+    }
     const sum = mm => items.reduce((t, x) => t + F(x.list[0])[mm] * x.q / 100, 0);
     for (let it = 0; it < 40; it++) for (const x of items) {
       if (x.fixed) continue;
@@ -1238,8 +1248,8 @@ function compState(date) {
   if (date !== todayISO()) return null;
   const day = getDay(date);
   const nm = nowMinutes();
-  const meals = S.settings.meals.filter(m => mealTime(m) != null);
-  const past = meals.filter(m => nm > mealTime(m) + 60);
+  const meals = S.settings.meals;
+  const past = meals.filter(m => mealTime(m) != null && nm > mealTime(m) + 60);
   const ca = carryDelta(date);
   if (past.some(m => freePending(freeOf(day, m.id)))) return null;
   let plan = ZERO, ate = ZERO;
@@ -2100,7 +2110,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 61 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 62 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
