@@ -618,7 +618,7 @@ function mealGap(date, mid) {
   const mt = mealTotal(getDay(date), mid);
   const gap = {k: pt.k - mt.k, p: pt.p - mt.p, c: pt.c - mt.c, g: pt.g - mt.g};
   const cs = compState(date);
-  if (cs && cs.next.id === mid) for (const k of ['k', 'p', 'c', 'g']) gap[k] += cs.def[k];
+  if (cs && cs.next.id === mid) { const e = extPart(cs, mid); for (const k of ['k', 'p', 'c', 'g']) gap[k] += e[k]; }
   for (const k of ['k', 'p', 'c', 'g']) gap[k] = Math.max(0, gap[k]);
   const e = {p: gap.p * 4, c: gap.c * 4, g: gap.g * 9};
   gap.main = Object.keys(e).sort((a, b) => e[b] - e[a])[0];
@@ -1009,7 +1009,7 @@ function carryDelta(date) {
   for (let i = 1; i <= CARRY_DAYS; i++) {
     const d = addDays(date, -i); if (d < from) break;
     const v = dayDev(d);
-    if (v.p > 0) { v.c += v.p; v.p = 0; } // proteína a mais não baixa a meta de proteína: as kcal dela saem do carbo
+    if (v.p > 0) { v.c += v.p / 2; v.g += v.p * 4 / 9 / 2; v.p = 0; } // proteína a mais não baixa a meta de P: as kcal saem metade do carbo, metade da gordura
     for (const m of ['p', 'c', 'g']) {
       const cap = plan[m] * CARRY_CAP, n = carrySplit(v[m], cap);
       if (i <= n) out[m] -= Math.max(-cap, Math.min(cap, v[m] / n));
@@ -1084,15 +1084,19 @@ function compState(date) {
   if (compSnoozed(day)) return null;
   const next = meals.find(m => nm <= mealTime(m) + 60);
   const ca = carryDelta(date);
-  if ((!past.length && !ca.k) || !next) return null;
+  if (!next) return null;
   if (past.some(m => freePending(freeOf(day, m.id)))) return null;
   let plan = ZERO, ate = ZERO;
   for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
   // ajuste entre dias: entra inteiro no saldo de hoje (negativo = comer menos)
-  const def = {k: plan.k - ate.k + ca.k, p: plan.p - ate.p + ca.p, c: plan.c - ate.c + ca.c, g: plan.g - ate.g + ca.g};
-  const sub = m => { for (const k of ['k', 'p', 'c', 'g']) def[k] -= m[k]; };
-  // refeições atuais e futuras: o que já foi marcado nelas também entra no saldo
+  // de fora das refeições que faltam: refeições que já passaram + ajuste de ontem. Vai para todas, proporcional ao tamanho
+  const ext = {k: plan.k - ate.k + ca.k, p: plan.p - ate.p + ca.p, c: plan.c - ate.c + ca.c, g: plan.g - ate.g + ca.g};
+  // de cada refeição que falta: o que mudou nela (×, ↑/↓, comido diferente, extra). Resolve na própria refeição
+  const own = {};
+  let cur;
+  const sub = m => { for (const k of ['k', 'p', 'c', 'g']) cur[k] -= m[k]; };
   for (const m of meals.filter(x => !past.includes(x))) {
+    cur = own[m.id] = {k: 0, p: 0, c: 0, g: 0};
     const done = day.meals[m.id] || [];
     for (const it of S.plan.meals[m.id] || []) {
       const f = it.opts[0] && food(it.opts[0].f); if (!f) continue;
@@ -1105,13 +1109,11 @@ function compState(date) {
     // sugestões aceitas e ainda não comidas
     for (const x of ((day.extra || {})[m.id] || [])) { const f = food(x.f); if (f) sub(macrosOf(f, x.q)); }
   }
-  // proteína é piso: sobra de proteína não vira sugestão de reduzir
-  // proteína a mais não é cortada: as kcal dela saem do carbo (1 g de proteína = 1 g de carbo em kcal)
-  if (def.p < 0) { def.c += def.p; def.p = 0; }
-  const short = def.p >= STOL.p || def.c >= STOL.c || def.g >= STOL.g, over = def.c <= -STOL.c || def.g <= -STOL.g;
-  if (!short && !over) return null;
   const remaining = meals.filter(x => !past.includes(x) && !freeOf(day, x.id));
-  return {def, next, remaining};
+  const def = {...ext}; for (const m of remaining) for (const k of ['k', 'p', 'c', 'g']) def[k] += own[m.id][k];
+  const cs = {def: protFloor(def), ext, own, next, remaining};
+  if (!remaining.length || remaining.every(m => shareOk(mealShare(cs, m.id)))) return null;
+  return cs;
 }
 // Procura 1 ou 2 ajustes (adicionar alimento e/ou comer menos de um item do plano da próxima refeição)
 // que deixem proteína, carbo e gordura juntos o mais perto possível do plano. Peso de cada macro = kcal por grama.
@@ -1132,9 +1134,11 @@ function recentSet(date) {
 // por último, alimentos de apoio. Adições sempre em porção prática.
 function compOptions(def, pend, date, nextId) {
   const recent = recentSet(date);
-  const key = JSON.stringify([def.p, def.c, def.g].map(r0)) + pend.map(x => x.it.id + x.q + x.oi).join();
+  const kx = def.kx || 0;
+  const key = JSON.stringify([def.p, def.c, def.g, kx].map(r0)) + pend.map(x => x.it.id + x.q + x.oi).join();
   if (compMemo[key]) return compMemo[key];
-  const err = (rp, rc, rg) => (W.p * rp) ** 2 + (W.c * rc) ** 2 + (W.g * rg) ** 2;
+  // erro em kcal de cada macro + o total de kcal (inclui as kcal da proteína que passou, que saem de carbo ou gordura)
+  const err = (rp, rc, rg) => (W.p * rp) ** 2 + (W.c * rc) ** 2 + (W.g * rg) ** 2 + 0.6 * (W.p * rp + W.c * rc + W.g * rg + kx) ** 2;
   const base = err(def.p, def.c, def.g);
   const contrib = (c, x, m) => c.f[m] * x / 100;
   // equilíbrio: não "tira de uma e põe na outra" e espalha a mudança pelas refeições, proporcional ao tamanho de cada uma
@@ -1148,10 +1152,10 @@ function compOptions(def, pend, date, nextId) {
       if (C.kind === 'adj' && C.q) rel += (x / C.q) ** 2; // cortar ou dobrar um item inteiro pesa
     }
     let lp = 0; for (const mid in load) lp += (load[mid] / mealK[mid]) ** 2;
-    return (mixed ? 0.1 : 1) * (abs - Math.abs(sum)) ** 2 + 8000 * lp + 1000 * rel;
+    return (mixed ? 0.1 : 1) * (abs - Math.abs(sum)) ** 2 + 8000 * lp + 2500 * rel;
   };
   const adjC = pend.filter(x => !/ômega|omega|cápsula/i.test(x.f.n)).map(x => ({kind: 'adj', f: x.f, it: x.it, q: x.q, oi: x.oi, meal: x.meal, pen: 1,
-    steps: (() => { const o = []; const mn = Math.min(x.q, Math.max(5, Math.round(x.q * 0.15 / 5) * 5)); const up = x.f.k < 50 ? 0 : Math.round(x.q * 0.5 / 5) * 5; for (let d = -x.q; d <= up; d += (x.q < 20 ? 1 : 5)) if (d && Math.abs(d) >= mn) o.push(d); return o; })()}));
+    steps: (() => { const o = []; const mn = Math.min(x.q, Math.max(5, Math.round(x.q * 0.15 / 5) * 5)); const up = x.f.k < 50 ? 0 : Math.round(x.q * 0.5 / 5) * 5; for (let d = x.q < 20 ? -x.q : -Math.round(x.q * 0.6 / 5) * 5; d <= up; d += (x.q < 20 ? 1 : 5)) if (d && Math.abs(d) >= mn) o.push(d); return o; })()}));
   const addC = [];
   // não sugere adicionar o que já está nas próximas refeições (aí é melhor aumentar o item) nem ovo
   const seenF = new Set(pend.flatMap(x => x.it.opts.map(o => o.f)));
@@ -1244,19 +1248,32 @@ function liveAdj(date) {
 // parte do saldo do dia para cada refeição, proporcional ao tamanho. Se a parte de uma refeição
 // é pequena demais para ajustar, ela passa para a próxima (a última fica com o que sobrar),
 // para que um saldo pequeno não se perca dividido em pedaços que nunca viram sugestão.
-function mealShare(cs, mid) {
-  const tot = cs.remaining.reduce((t, m) => t + (planMealTotal(m.id).k || 1), 0);
-  let acc = {k: 0, p: 0, c: 0, g: 0};
+// parte "de fora" (refeições passadas + ontem) que cabe a cada refeição, proporcional ao tamanho.
+// Se a parte de uma refeição é pequena demais para virar sugestão, passa para a próxima (a última fica com o resto).
+function extPart(cs, mid) {
+  const Z = {k: 0, p: 0, c: 0, g: 0}, tot = cs.remaining.reduce((t, m) => t + (planMealTotal(m.id).k || 1), 0);
+  let acc = {...Z};
   for (let i = 0; i < cs.remaining.length; i++) {
     const m = cs.remaining[i], f = (planMealTotal(m.id).k || 1) / tot, last = i === cs.remaining.length - 1;
-    for (const k of ['k', 'p', 'c', 'g']) acc[k] += cs.def[k] * f;
-    const take = last || !shareOk(acc);
-    if (m.id === mid) return take ? acc : {k: 0, p: 0, c: 0, g: 0};
-    if (take) acc = {k: 0, p: 0, c: 0, g: 0};
+    for (const k of ['k', 'p', 'c', 'g']) acc[k] += cs.ext[k] * f;
+    const own = cs.own[m.id] || Z, take = last || !shareOk(protFloor({k: acc.k + own.k, p: acc.p + own.p, c: acc.c + own.c, g: acc.g + own.g}));
+    if (m.id === mid) return take ? acc : {...Z};
+    if (take) acc = {...Z};
   }
-  return {k: 0, p: 0, c: 0, g: 0};
+  return {...Z};
 }
-const shareOk = d => ['p', 'c', 'g'].every(m => Math.abs(d[m]) < STOL[m]);
+// o que esta refeição precisa resolver = o que mudou nela + a parte dela do que vem de fora
+function mealShare(cs, mid) {
+  const e = extPart(cs, mid), o = cs.own[mid] || {k: 0, p: 0, c: 0, g: 0};
+  return protFloor({k: e.k + o.k, p: e.p + o.p, c: e.c + o.c, g: e.g + o.g});
+}
+// proteína é piso: a mais não é cortada, mas as kcal dela ficam como meta (kx) para sair de carbo ou gordura
+function protFloor(d) {
+  d = {...d};
+  if (d.p < 0) { d.kx = (d.kx || 0) + d.p * 4; d.p = 0; }
+  return d;
+}
+const shareOk = d => ['p', 'c', 'g'].every(m => Math.abs(d[m]) < STOL[m]) && Math.abs(d.kx || 0) < 30;
 function compHtml(date, mid) {
   const dd = S.days[date] || {};
   const cs = compState(date);
@@ -1278,7 +1295,7 @@ function compHtml(date, mid) {
   const more = compMore[mid];
   return `<div class="comp ${open ? '' : 'closed'}">
     <button class="comp-h comp-tg" data-action="comp-toggle" data-meal="${mid}">Sugestões para esta refeição: <b>${balTxt(share)}</b> <span class="caret">${open ? '▴' : '▾'}</span></button>
-    ${open ? `<div class="small muted" style="margin-bottom:6px">É a parte desta refeição no saldo do dia (${balTxt(cs.def)}${carryDelta(date).k ? `, já com o ajuste dos dias anteriores: ${carryTxt(carryDelta(date))}` : ''}), proporcional ao tamanho dela.</div>
+    ${open ? `<div class="small muted" style="margin-bottom:6px">É a parte desta refeição no saldo do dia (${balTxt(cs.def)}${carryDelta(date).k ? `, já com o ajuste dos dias anteriores: ${carryTxt(carryDelta(date))}` : ''}). Esta refeição resolve o que mudou nela mais a parte dela do que veio de fora.</div>
     ${opts.length ? opts.map((o, i) => `<button class="comp-o ${i >= 3 && !more ? 'hide' : ''}" data-action="comp-add" data-meal="${mid}" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>Depois disso fica: ${balTxt(o.left)} · ${signed(o.m.k)} kcal</small></button>`).join('') + (opts.length > 3 ? `<button class="linkish small" data-action="comp-more" data-meal="${mid}">${more ? 'Ver menos' : `Ver mais ${opts.length - 3} opções`}</button>` : '')
       : '<div class="small muted">Nenhum ajuste simples nesta refeição. Dá para seguir o plano.</div>'}
     ${isNext ? `<button class="linkish small" data-action="comp-skip">Agora não</button> ${undoAdj}` : ''}` : ''}</div>`;
@@ -1286,7 +1303,7 @@ function compHtml(date, mid) {
 let compCache = {}, undoComp = () => {}, compSplit = true, compMore = {}, compOpen = {};
 // saldo dos 3 macros com sinal de quem comeu (def>0 = faltou → negativo)
 function balTxt(def) {
-  return ['p', 'c', 'g'].map(m => { const d = -Math.round(def[m]), ok = Math.abs(d) < STOL[m]; return `${m.toUpperCase()} ${d > 0 ? '+' + d : d < 0 ? '−' + -d : '0'}${ok ? ' ✓' : ''}`; }).join(' · ') + ' g';
+  return ['p', 'c', 'g'].map(m => { const d = -Math.round(def[m]), ok = Math.abs(d) < STOL[m]; return `${m.toUpperCase()} ${d > 0 ? '+' + d : d < 0 ? '−' + -d : '0'}${ok ? ' ✓' : ''}`; }).join(' · ') + ' g' + (Math.abs(def.kx || 0) >= 30 ? ` · +${fmt0(-def.kx)} kcal (proteína a mais)` : '');
 }
 // divide x gramas em n partes de 5 em 5 g (a primeira refeição leva a sobra)
 function splitQ(x, n) {
@@ -1767,7 +1784,7 @@ function renderSettings() {
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
     <div class="small muted" style="margin-top:6px">Calorias e proteína seguem o plano do nutricionista.</div>
     <label class="row" style="margin-top:12px;gap:10px;align-items:flex-start"><input type="checkbox" id="s-carry" ${st.carry ? 'checked' : ''} style="margin-top:3px">
-      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de carbo e gordura num dia é compensado no dia seguinte, até 20% da meta. Se passar disso, divide em 2 dias; se ainda passar, em 3. Proteína é piso: se passar, a meta de proteína não cai, e as kcal a mais saem do carbo. A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
+      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de carbo e gordura num dia é compensado no dia seguinte, até 20% da meta. Se passar disso, divide em 2 dias; se ainda passar, em 3. Proteína é piso: se passar, a meta de proteína não cai, e as kcal a mais saem do carbo e da gordura. A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
   ${isGian() ? '' : '<!--'}<section class="card"><h2>Plano do nutricionista</h2>
     <div class="small muted" style="margin-bottom:10px">Recarrega as refeições e os itens do plano que veio no app. Substitui o que estiver na aba Plano.</div>
     <button class="btn" data-action="reload-plan">Recarregar plano</button></section>${isGian() ? '' : '-->'}
@@ -1798,7 +1815,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 46 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 47 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
