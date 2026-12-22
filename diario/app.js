@@ -262,14 +262,105 @@ function renderWelcome() {
     <div class="small muted" style="margin-top:6px">Você monta seu plano em Dieta › Plano (ou gera por perguntas). Balanças e divisão de treino ficam em Configurações, no fim das abas Medidas e Treino. Os dados ficam só neste aparelho.</div>
   </section>`;
 }
+// partes do app que a pessoa usa (Ajustes › O que acompanhar). Sem escolha = ligada
+const MODS = [['diet', 'Dieta', 'plano, refeições e calorias'], ['water', 'Água', 'meta diária'], ['supps', 'Suplementos', 'tarefas do dia'],
+  ['gym', 'Musculação', 'divisão, músculos e sugestão de treino'], ['cardio', 'Aeróbico', 'minutos por dia'], ['body', 'Peso e medidas', 'balanças e % de gordura'], ['nutri', 'Avaliação com nutricionista', 'peso e dobras dele']];
+const mod = k => (S.settings.mods || {})[k] !== false && (k !== 'nutri' || mod('body'));
+const areaOn = k => k === 'alim' ? mod('diet') : k === 'treino' ? mod('gym') || mod('cardio') : k === 'corpo' ? mod('body') : true;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+
+/* ---------- primeira vez: instalar na tela de início ---------- */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (!S.settings.owner) render(); });
+function deviceInfo() {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(ua);
+  const inApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|TikTok|musical_ly|GSA\//.test(ua);
+  let br = 'outro';
+  if (ios) br = /CriOS/.test(ua) ? 'chrome' : /FxiOS/.test(ua) ? 'firefox' : /EdgiOS/.test(ua) ? 'edge' : /OPiOS|OPT\//.test(ua) ? 'opera' : /Safari/.test(ua) ? 'safari' : 'outro';
+  else if (android) br = /SamsungBrowser/.test(ua) ? 'samsung' : /MiuiBrowser|XiaoMi\/MiuiBrowser/.test(ua) ? 'xiaomi' : /Firefox/.test(ua) ? 'firefox' : /OPR\/|Opera/.test(ua) ? 'opera' : /EdgA/.test(ua) ? 'edge' : /Chrome/.test(ua) ? 'chrome' : 'outro';
+  else br = /Edg\//.test(ua) ? 'edge' : /Chrome/.test(ua) ? 'chrome' : /Firefox/.test(ua) ? 'firefox' : /Safari/.test(ua) ? 'safari' : 'outro';
+  const xiaomi = /Xiaomi|Redmi|POCO|MIUI|HyperOS/i.test(ua);
+  const os = ios ? 'iPhone' : android ? (xiaomi ? 'Android (Xiaomi)' : /SM-|Samsung/i.test(ua) ? 'Android (Samsung)' : 'Android') : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'computador';
+  const BRN = {safari: 'Safari', chrome: 'Chrome', firefox: 'Firefox', edge: 'Edge', opera: 'Opera', samsung: 'Samsung Internet', xiaomi: 'navegador da Xiaomi', outro: 'navegador'};
+  return {ios, android, inApp, br, xiaomi, os, brName: BRN[br], mobile: ios || android};
+}
+function installSteps(d) {
+  const open = '<li>Feche o navegador e abra o <b>Diário</b> pelo ícone novo na tela de início.</li>';
+  if (d.inApp) return `<p>Você abriu o link dentro de outro app (Instagram, WhatsApp...). Ali não dá para instalar.</p><ol><li>Toque em <b>⋯</b> ou no ícone de compartilhar e escolha <b>Abrir no navegador</b> (${d.ios ? 'Safari' : 'Chrome'}).</li><li>Depois siga os passos que vão aparecer lá.</li></ol>`;
+  if (d.ios && d.br === 'safari') return `<ol><li>Toque no botão <b>Compartilhar</b> (quadrado com seta para cima). Se não estiver na barra, ele fica no menu <b>⋯</b> ao lado do endereço.</li><li>Role e toque em <b>Adicionar à Tela de Início</b>.</li><li>Deixe <b>Abrir como App da Web</b> ligado e toque em <b>Adicionar</b>.</li>${open}</ol>`;
+  if (d.ios) return `<ol><li>Toque no botão <b>Compartilhar</b> (quadrado com seta) na barra do endereço ou no menu <b>⋯</b>.</li><li>Toque em <b>Adicionar à Tela de Início</b>. Se não aparecer, copie o link e abra no <b>Safari</b>.</li><li>Toque em <b>Adicionar</b>.</li>${open}</ol>`;
+  if (d.br === 'xiaomi') return `<p>O navegador da Xiaomi não instala bem apps da web. Use o <b>Chrome</b>:</p><ol><li>Copie o link e abra no <b>Chrome</b>.</li><li>No Chrome, toque em <b>⋮</b> e em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).</li><li>Se o ícone não aparecer: Configurações › Apps › Chrome › Outras permissões › ligue <b>Atalhos na tela inicial</b>.</li>${open}</ol>`;
+  if (d.br === 'samsung') return `<ol><li>Toque no menu <b>≡</b> (embaixo, à direita) ou no ícone de instalar na barra do endereço.</li><li>Toque em <b>Adicionar página a</b> › <b>Tela inicial</b> (ou <b>Instalar</b>).</li>${open}</ol>`;
+  if (d.android) return `<ol><li>Toque no menu <b>⋮</b> (em cima, à direita).</li><li>Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b> e confirme.${d.xiaomi ? ' Se o ícone não aparecer: Configurações › Apps › Chrome › Outras permissões › ligue <b>Atalhos na tela inicial</b>.' : ''}</li>${open}</ol>${d.br !== 'chrome' ? '<p class="small muted">Se não achar a opção, abra o link no Chrome.</p>' : ''}`;
+  if (d.br === 'safari') return `<ol><li>No menu <b>Arquivo</b>, escolha <b>Adicionar ao Dock</b>.</li><li>Abra o Diário pelo Dock.</li></ol>`;
+  return `<ol><li>Na barra do endereço, clique no ícone de <b>instalar</b> (monitor com seta), ou no menu <b>⋮</b> › <b>Transmitir, salvar e compartilhar</b> › <b>Instalar página como app</b>.</li><li>Abra o Diário pela janela que abrir (ou pelo menu de apps).</li></ol>`;
+}
+function renderInstall() {
+  document.body.classList.add('welcome');
+  const d = deviceInfo();
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Bem-vindo</div><h1>Instale o Diário</h1></div>
+  <section class="card">
+    <div class="small muted" style="margin-bottom:6px">Detectado: ${esc(d.os)} · ${esc(d.brName)}</div>
+    <p style="margin-top:0">O Diário funciona como um app: ícone na tela de início, tela cheia e sem a barra do navegador.</p>
+    ${installEvt ? '<button class="btn primary wide" data-action="install-now">Instalar o Diário</button><p class="small muted">Ou, se preferir, pelo menu:</p>' : ''}
+    ${installSteps(d)}
+    <div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn soft sm" data-action="copy-link">Copiar link</button></div>
+  </section>
+  <section class="card"><div class="small"><b>Importante:</b> o que você registrar aqui no navegador fica separado do app da tela de início${d.ios ? ' (no iPhone eles não dividem os dados)' : ''}. Numa aba anônima, tudo some ao fechar. Comece já pelo app.</div></section>
+  <button class="linkish small" data-action="browser-ok" style="margin:4px 8px 24px">Continuar no navegador mesmo assim</button>`;
+}
+
+/* ---------- primeira vez: passo a passo ---------- */
+function wizSteps() {
+  const st = ['mods'];
+  if (mod('diet')) st.push('diet');
+  if (mod('water')) st.push('water');
+  if (mod('gym')) st.push('gym');
+  if (mod('cardio')) st.push('cardio');
+  if (mod('body')) st.push('body');
+  if (mod('supps')) st.push('supps');
+  return [...st, 'done'];
+}
+function renderWizard() {
+  document.body.classList.add('welcome');
+  const steps = wizSteps(), i = Math.min(S.settings.wiz, steps.length - 1), k = steps[i], st = S.settings;
+  const nav = (next = 'Próximo') => `<div class="row" style="margin-top:16px">${i ? '<button class="btn" data-action="wiz-back">Voltar</button>' : ''}<div class="spacer"></div><button class="btn primary" data-action="wiz-next">${next}</button></div>`;
+  const tot = planDayTotal();
+  let body = '';
+  if (k === 'mods') body = `<h2>O que você quer acompanhar?</h2><div class="small muted" style="margin-bottom:10px">Dá para mudar depois em Ajustes.</div>
+    ${MODS.map(([m, l, d]) => `<label class="row mod-row"><input type="checkbox" data-mod="${m}" ${mod(m) ? 'checked' : ''} ${m === 'nutri' && !mod('body') ? 'disabled' : ''}><span><b>${l}</b><br><span class="small muted">${d}</span></span></label>`).join('')}${nav()}`;
+  else if (k === 'diet') body = `<h2>Plano alimentar</h2>
+    ${tot.k ? `<div class="daystat ok">✓ Plano pronto: ${fmt0(tot.k)} kcal · P ${fmt0(tot.p)} · C ${fmt0(tot.c)} · G ${fmt0(tot.g)} g em ${st.meals.length} refeições</div><div class="small muted">Dá para editar tudo em Dieta › Plano.</div>`
+      : '<div class="small muted" style="margin-bottom:10px">Tem um plano de nutricionista? Você cadastra depois em Dieta › Plano. Sem plano, eu monto um com algumas perguntas (horários, treino, objetivo).</div>'}
+    <div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn ${tot.k ? 'soft' : 'primary'}" data-action="plan-gen">${tot.k ? 'Gerar de novo' : 'Gerar meu plano'}</button></div>${nav(tot.k ? 'Próximo' : 'Montar depois')}`;
+  else if (k === 'water') { const w = (S.settings.gen || {}).w; body = `<h2>Água</h2><div class="field"><label for="s-water">Meta por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || (w ? Math.round(w * 35 / 250) * 250 : 3000)}"></div><div class="small muted" style="margin-top:6px">Referência comum: 35 ml por kg de peso.</div>${nav()}`; }
+  else if (k === 'gym') body = `<h2>Musculação</h2><div class="small muted" style="margin-bottom:8px">O que você treina em cada dia? Deixe "descanso" nos dias sem treino. O app usa isso como previsto e para sugerir os músculos que faltam.</div>
+    <div class="grid2">${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="field"><label>${WEEKDAYS[d]}</label><select class="input" data-split="${d}"><option value="">descanso</option>${GYM_TYPES.filter(x => x !== 'Outro').map(x => `<option ${st.split[d] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>`).join('')}</div>${nav()}`;
+  else if (k === 'cardio') body = `<h2>Aeróbico</h2><div class="grid2"><div class="field"><label for="s-cmin">Minutos por dia</label><input class="input" id="s-cmin" inputmode="numeric" value="${st.cardioMin || 30}"></div>
+    <div class="field"><label for="s-cdays">Dias por semana</label><input class="input" id="s-cdays" inputmode="numeric" value="${st.cardioDays || 5}"></div></div>${nav()}`;
+  else if (k === 'body') body = `<h2>Peso</h2><div class="small muted" style="margin-bottom:8px">Cada balança tem seu erro, então o peso de cada uma fica separado. Dê um nome para a sua (ex.: Casa, Academia).</div>
+    ${myScales().map(sc => `<div class="row" style="margin-bottom:6px"><input class="input" data-scale-name="${sc.id}" value="${esc(sc.n)}"></div>`).join('')}
+    ${scales().length < MAX_SCALES ? '<button class="linkish" data-action="add-scale">+ Balança</button>' : ''}${nav()}`;
+  else if (k === 'supps') body = `<h2>Suplementos</h2><div class="small muted" style="margin-bottom:8px">Aparecem como tarefas do dia na tela Hoje.</div>
+    ${supps().map((sp, j) => `<div class="row" style="margin-bottom:6px"><input class="input" data-supp="${j}" value="${esc(sp)}"><button class="x-btn" data-action="del-supp" data-i="${j}" aria-label="Remover">×</button></div>`).join('')}
+    <button class="linkish" data-action="add-supp">+ Suplemento</button>${nav()}`;
+  else body = `<h2>Tudo pronto</h2><div class="small muted">Comece pela tela Hoje: ela mostra a próxima refeição, a água e o treino do dia. As configurações de cada parte ficam no fim da própria aba.</div>${nav('Começar a usar')}`;
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Passo ${i + 1} de ${steps.length}</div><h1>Vamos configurar</h1></div><section class="card">${body}</section>`;
+}
 function render() {
-  if (!S.settings.owner) return renderWelcome();
+  document.body.classList.toggle('browser', !isStandalone());
+  if (!S.settings.owner) return !isStandalone() && !localStorage.getItem('diario-browser-ok') ? renderInstall() : renderWelcome();
+  if (S.settings.wiz != null) return renderWizard();
   document.body.classList.remove('welcome');
+  if (!areaOn(cur.area)) cur.area = 'hoje';
   const A = AREAS[cur.area];
   if (cur.area === 'hoje') cur.date = todayISO();
-  $('#tabs').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button data-area="${k}" class="${k === cur.area ? 'active' : ''}"><span class="ti">${a.icon}</span>${a.label}</button>`).join('');
-  $('#subtabs').innerHTML = A.subs.map(([k, l]) => `<button data-sub="${k}" class="${k === cur.tab ? 'on' : ''}">${l}</button>`).join('');
-  $('#subtabs').style.display = A.subs.length > 1 ? '' : 'none';
+  $('#tabs').innerHTML = Object.entries(AREAS).filter(([k]) => areaOn(k)).map(([k, a]) => `<button data-area="${k}" class="${k === cur.area ? 'active' : ''}"><span class="ti">${a.icon}</span>${a.label}</button>`).join('');
+  if (cur.area === 'corpo' && cur.tab === 'avaliacoes' && !mod('nutri')) cur.tab = 'dia';
+  $('#subtabs').innerHTML = A.subs.filter(([k]) => k !== 'avaliacoes' || mod('nutri')).map(([k, l]) => `<button data-sub="${k}" class="${k === cur.tab ? 'on' : ''}">${l}</button>`).join('');
+  $('#subtabs').style.display = A.subs.filter(([k]) => k !== 'avaliacoes' || mod('nutri')).length > 1 ? '' : 'none';
   const showDate = A.subs.length && cur.tab === 'dia';
   $('.datebar').style.display = showDate ? '' : 'none';
   $('.top').style.display = A.subs.length ? '' : 'none';
@@ -323,9 +414,14 @@ function planFor(date) { let r = null; for (const v of allPlans()) if (!date || 
 function rotatePlans() {
   const want = planFor(todayISO());
   if (!want || want === S.plan) return false;
+  // as refeições (nomes e horários) vão junto com a versão: a de hoje fica em S.settings.meals
+  S.plan.mealsCfg = JSON.parse(JSON.stringify(S.settings.meals));
   S.planVers = [S.plan, ...(S.planVers || []).filter(v => v !== want)];
-  S.plan = want; save(); return true;
+  S.plan = want;
+  if (want.mealsCfg) { S.settings.meals = want.mealsCfg; delete want.mealsCfg; }
+  save(); return true;
 }
+const pmeals = P => P === S.plan ? S.settings.meals : (P.mealsCfg || S.settings.meals);
 function planMealTotal(mid, date) {
   const P = date ? planFor(date) : S.plan;
   return (P.meals[mid] || []).reduce((t, it) => { const f = food(it.opts[0]?.f); return f ? addM(t, macrosOf(f, it.opts[0].q)) : t; }, ZERO);
@@ -526,23 +622,23 @@ function renderDay() {
       <div class="field"><label for="f-fs">% gordura</label><input class="input" id="f-fs" inputmode="decimal" data-field="bfS" value="${dec(day.bfS)}" placeholder="—"></div>
     </div>
     <div class="small muted" style="margin-top:8px">Balanças diferentes têm erros diferentes, então cada uma tem sua linha na evolução. Dá para renomear ou criar balanças em Ajustes.</div></section>
-  <section class="card">
+  ${!mod('nutri') ? '' : `<section class="card">
     <h2>Nutricionista <span class="sub">balança e avaliação dele</span></h2>
     <div class="grid2">
       <div class="field"><label for="f-wn">Peso (kg)</label><input class="input" id="f-wn" inputmode="decimal" data-field="wN" value="${dec(day.wN)}" placeholder="—"></div>
       <div class="field"><label for="f-fn">% gordura</label><input class="input" id="f-fn" inputmode="decimal" data-field="bfN" value="${dec(day.bfN)}" placeholder="—"></div>
     </div>
     <div class="small muted" style="margin-top:8px">Cada fonte tem sua própria evolução. A avaliação completa fica na aba Avaliações.</div>
-  </section>`;
+  </section>`}`;
 
   // Treino
   const pt = plannedTraining(date);
   const cardio = day.cardio || [];
   const cmin = cardio.reduce((s, c) => s + (c.min || 0), 0);
   if (showT) html += `<section class="card"><h2>Últimos 7 dias <span class="sub">previsto x feito</span></h2>${trainWeekHtml(todayISO(), date)}</section>
-  ${muscleCardHtml(date)}
+  ${mod('gym') ? muscleCardHtml(date) : ''}
   <section class="card">
-    <h2>Musculação ${pt ? `<span class="sub">Previsto: ${pt.label ? esc(pt.label) : 'descanso'}${pt.deload ? ' · semana de deload' : ''}</span>` : ''}</h2>
+    ${!mod('gym') ? '' : `<h2>Musculação ${pt ? `<span class="sub">Previsto: ${pt.label ? esc(pt.label) : 'descanso'}${pt.deload ? ' · semana de deload' : ''}</span>` : ''}</h2>
     <div class="row wrap">
       <div class="seg" role="group" aria-label="Treinou musculação?">
         <button class="${day.gym === true ? 'on yes' : ''}" data-action="gym" data-v="1">Treinei</button>
@@ -551,15 +647,15 @@ function renderDay() {
       ${day.gym ? `<select class="input" style="width:auto;flex:1" data-field="gymT" aria-label="Tipo de treino">
         <option value="">Tipo…</option>${GYM_TYPES.map(t => `<option ${day.gymT === t ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     </div>
-    ${day.gym ? gymMusclesEditHtml(day) : ''}
-    <h3>Aeróbico ${cmin ? `· ${cmin} min` : ''}</h3>
+    ${day.gym ? gymMusclesEditHtml(day) : ''}`}
+    ${!mod('cardio') ? '' : `<h3>Aeróbico ${cmin ? `· ${cmin} min` : ''}</h3>
     ${cardio.length ? `<ul class="cardio-list">${cardio.map(c => `<li><span style="flex:1">${esc(c.t)}</span><b>${c.min} min</b><button class="x-btn" data-action="del-cardio" data-id="${c.id}" aria-label="Remover">×</button></li>`).join('')}</ul>` : ''}
     <div class="row" style="margin-top:8px">
       <input class="input" id="c-type" list="cardio-types" placeholder="Exercício" style="flex:2">
       <input class="input" id="c-min" inputmode="numeric" placeholder="min" style="flex:1;min-width:60px">
       <button class="btn primary" data-action="add-cardio">+</button>
     </div>
-    <datalist id="cardio-types">${cardioTypes().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    <datalist id="cardio-types">${cardioTypes().map(t => `<option value="${esc(t)}">`).join('')}</datalist>`}
   </section>`;
   if (showT) html += cfgTrain();
   if (showC) html += cfgBody();
@@ -879,10 +975,59 @@ function planGenSheet() {
       <div class="field"><label for="pg-act">Dia a dia, fora do treino</label>${sel('pg-act', [['1.2', 'Sentado a maior parte'], ['1.3', 'Em pé às vezes, anda um pouco'], ['1.45', 'Muito em pé ou andando']], g.act || '1.3')}</div>
       <div class="field"><label for="pg-goal">Objetivo</label>${sel('pg-goal', [['-0.2', 'Perder gordura'], ['-0.1', 'Perder devagar'], ['0', 'Manter'], ['0.1', 'Ganhar massa']], g.goal ?? '-0.2')}</div>
       <div class="field"><label for="pg-ppk">Proteína (g por kg)</label><input class="input" id="pg-ppk" inputmode="decimal" value="${dec(g.ppk || 2)}"></div>
+      <div class="field"><label for="pg-wake">Acordo às</label><input class="input" type="time" id="pg-wake" value="${g.wake || '07:00'}"></div>
+      <div class="field"><label for="pg-sleep">Durmo às</label><input class="input" type="time" id="pg-sleep" value="${g.sleep || '23:00'}"></div>
+      <div class="field"><label for="pg-tr">Treino normalmente às</label><input class="input" type="time" id="pg-tr" value="${g.tr || ''}"></div>
       <div class="field"><label for="pg-from">Vale a partir de</label><input class="input" type="date" id="pg-from" value="${todayISO()}"></div>
     </div>
-    <div class="small muted" style="margin-top:8px">Usa as ${S.settings.meals.length} refeições do plano e cria uma versão nova, sem apagar as outras. É uma estimativa: com 2 a 3 semanas de peso e registro dá para acertar.</div>
-    <div class="row" style="margin-top:14px"><div class="spacer"></div><button class="btn primary" data-action="plan-gen-ok">Gerar</button></div>`);
+    <div class="small muted" style="margin-top:8px">Deixe o horário do treino vazio se ele varia. Com horário, o plano põe mais carbo nas refeições antes e depois do treino. É uma estimativa: com 2 a 3 semanas de peso e registro dá para acertar.</div>
+    <div class="row" style="margin-top:14px"><div class="spacer"></div><button class="btn primary" data-action="plan-gen-next">Próximo: horários</button></div>`);
+}
+const hm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const toMin = v => { const x = /^(\d{1,2}):(\d{2})/.exec(v || ''); return x ? +x[1] * 60 + +x[2] : null; };
+// nome da refeição pelo horário
+const mealNameAt = t => t < 600 ? 'Café da manhã' : t < 690 ? 'Lanche da manhã' : t < 900 ? 'Almoço' : t < 1110 ? 'Lanche da tarde' : t < 1290 ? 'Jantar' : 'Ceia';
+// proposta: café 30 min depois de acordar, almoço perto de 12h30, jantar perto de 19h30, lanches nos intervalos longos
+// (e um antes do treino, se ele cair longe das refeições), ceia se o jantar ficar longe da hora de dormir
+function proposeMeals(wake, sleep, tr) {
+  if (sleep <= wake) sleep += 24 * 60;
+  const r30 = t => Math.round(t / 30) * 30, last = sleep - 90;
+  const ts = [wake + 30];
+  const lunch = Math.max(ts[0] + 180, 750); if (lunch <= last) ts.push(lunch);
+  const dinner = Math.min(Math.max(lunch + 300, 1170), last); if (dinner - ts[ts.length - 1] >= 150) ts.push(dinner);
+  if (last - ts[ts.length - 1] >= 180) ts.push(last);
+  // lanches nos intervalos de mais de 4h
+  for (let k = 0; k < ts.length - 1; k++) if (ts[k + 1] - ts[k] >= 270) { ts.splice(k + 1, 0, (ts[k] + ts[k + 1]) / 2); k++; }
+  // antes do treino: se nenhuma refeição cai de 1 a 3h antes, encaixa um lanche 2h antes (se couber)
+  if (tr != null && !ts.some(t => tr - t >= 60 && tr - t <= 180) && tr - 120 > ts[0] + 90 && ts.length < 7) ts.push(tr - 120);
+  const pre = tr != null ? r30(tr - 120) : null, out = [];
+  for (const t0 of ts.map(r30).sort((a, b) => a - b).slice(0, 7)) if (!out.length || t0 - out[out.length - 1].t >= 90) out.push({t: t0});
+  // nomes: o primeiro é café; almoço e jantar pelo horário; depois do jantar ou de madrugada, ceia
+  const closest = (c, lo, hi, skip) => { let bi = -1, bd = 1e9; out.forEach((x, i) => { const d = Math.abs(x.t - c); if (i && i !== skip && x.t >= lo && x.t <= hi && d < bd) { bd = d; bi = i; } }); return bi; };
+  const lunchI = closest(750, 660, 900, -1), dinI = closest(1170, 1050, 1320, lunchI);
+  const seen = {};
+  out.forEach((x, i) => {
+    const t = x.t % 1440;
+    let nm = i === 0 ? 'Café da manhã' : i === lunchI ? 'Almoço' : i === dinI ? 'Jantar' : (dinI >= 0 && i > dinI) || t >= 1290 || t < 240 ? 'Ceia' : x.t === pre ? 'Lanche pré-treino' : lunchI < 0 || i < lunchI ? 'Lanche da manhã' : 'Lanche da tarde';
+    seen[nm] = (seen[nm] || 0) + 1; if (seen[nm] > 1) nm += ' ' + seen[nm];
+    x.name = nm;
+  });
+  return out.map(x => ({t: x.t % 1440, name: x.name}));
+}
+function planGenNext() {
+  const num = id => parseFloat(($('#' + id).value || '').replace(',', '.'));
+  const g = {sex: $('#pg-sex').value, age: num('pg-age'), w: num('pg-w'), h: num('pg-h'), bf: num('pg-bf'), train: num('pg-train') || 0, act: $('#pg-act').value, goal: $('#pg-goal').value, ppk: num('pg-ppk') || 2,
+    wake: $('#pg-wake').value || '07:00', sleep: $('#pg-sleep').value || '23:00', tr: $('#pg-tr').value || ''};
+  const from = $('#pg-from').value || todayISO();
+  if (!(g.w > 25) || !(g.h > 100) || (!(g.bf > 2) && !(g.age > 10))) { toast('Preencha peso, altura e idade (ou % de gordura)'); return; }
+  S.settings.gen = {...g, bf: g.bf > 2 ? g.bf : null}; save();
+  const trm = toMin(g.tr), ms = proposeMeals(toMin(g.wake), toMin(g.sleep), trm);
+  openSheet(`<h2>Horários das refeições</h2>
+    <div class="small muted" style="margin-bottom:10px">Proposta para quem acorda às ${esc(g.wake)} e dorme às ${esc(g.sleep)}${trm != null ? ` e treina às ${esc(g.tr)}` : ''}. Ajuste os horários e desmarque as que você não consegue fazer: o plano redistribui nas outras.</div>
+    ${ms.map((m, i) => `<div class="row pg-meal" style="margin-bottom:6px;gap:8px"><input type="checkbox" id="pgm-on-${i}" checked><input class="input" type="time" id="pgm-t-${i}" value="${hm(m.t)}" style="width:128px;flex:none"><input class="input" id="pgm-n-${i}" value="${esc(m.name)}"></div>`).join('')}
+    <button class="linkish small" data-action="plan-gen-addmeal">+ refeição</button>
+    <div class="row" style="margin-top:14px"><button class="btn" data-action="plan-gen">Voltar</button><div class="spacer"></div><button class="btn primary" data-action="plan-gen-ok">Gerar plano</button></div>`);
+  sheetCtx = {gen: g, from, n: ms.length};
 }
 const GEN = {
   protMain: ['Peito de frango grelhado', 'Filé de tilápia cozido', 'Patinho grelhado', 'Patinho moído refogado', 'Atum em conserva (água)'],
@@ -904,28 +1049,35 @@ const GEN = {
   nut: ['Castanha de caju', 'Mix de castanhas', 'Amendoim cru', 'Pasta de amendoim integral'],
 };
 function planGenerate() {
-  const num = id => parseFloat(($('#' + id).value || '').replace(',', '.'));
-  const g = {sex: $('#pg-sex').value, age: num('pg-age'), w: num('pg-w'), h: num('pg-h'), bf: num('pg-bf'), train: num('pg-train') || 0, act: $('#pg-act').value, goal: $('#pg-goal').value, ppk: num('pg-ppk') || 2};
-  const from = $('#pg-from').value || todayISO();
-  if (!(g.w > 25) || !(g.h > 100) || (!(g.bf > 2) && !(g.age > 10))) { toast('Preencha peso, altura e idade (ou % de gordura)'); return; }
-  S.settings.gen = {...g, bf: g.bf > 2 ? g.bf : null};
+  const g = sheetCtx.gen, from = sheetCtx.from;
+  const chosen = [];
+  for (let i = 0; i < sheetCtx.n; i++) { if (!$('#pgm-on-' + i).checked) continue; const t = toMin($('#pgm-t-' + i).value); if (t == null) continue; chosen.push({t, name: $('#pgm-n-' + i).value.trim() || mealNameAt(t)}); }
+  if (chosen.length < 2) { toast('Deixe pelo menos 2 refeições'); return; }
+  chosen.sort((a, b) => a.t - b.t);
+  // reaproveita os ids das refeições atuais na ordem, para o que já foi registrado hoje continuar no lugar
+  const oldIds = pmeals(planFor(from)).map(m => m.id);
+  const meals = chosen.map((m, i) => ({id: oldIds[i] || 'm' + uid(), name: `${hm(m.t)} · ${m.name}`}));
   // gasto: Katch-McArdle com % de gordura, senão Mifflin-St Jeor; fator do dia a dia + treino
   const bmr = g.bf > 2 ? 370 + 21.6 * g.w * (1 - g.bf / 100) : 10 * g.w + 6.25 * g.h - 5 * g.age + (g.sex === 'm' ? 5 : -161);
   const tdee = bmr * (+g.act + 0.03 * Math.min(g.train, 7));
   const k = Math.round(tdee * (1 + +g.goal) / 10) * 10;
   const P = Math.round(g.ppk * g.w), G = Math.round(Math.max(0.7 * g.w, k * 0.25 / 9)), C = Math.max(0, Math.round((k - P * 4 - G * 9) / 4));
   // tipo de cada refeição: a primeira é café; as mais perto de 12h30 e 19h30 são almoço e jantar; o resto é lanche
-  const meals = S.settings.meals, kind = {};
+  const kind = {};
   meals.forEach((m, i) => kind[m.id] = i === 0 ? 'bf' : 'snack');
   const near = (h, used) => { let b = null, bd = 1e9; meals.forEach((m, i) => { if (!i || used.includes(m.id)) return; const t = mealTime(m), d = t == null ? (/almo/i.test(m.name) && h < 900 ? 0 : /jant/i.test(m.name) && h > 900 ? 0 : 500 + i) : Math.abs(t - h); if (d < bd) { bd = d; b = m.id; } }); return b; };
-  const mains = []; for (const h of [750, 1170]) { const id = near(h, mains); if (id && meals.length > 2) mains.push(id); }
+  const named = meals.filter((m, i) => i && /almo|jant/i.test(m.name)).map(m => m.id);
+  const mains = named.length ? named.slice(0, 2) : []; if (!named.length) for (const h of [750, 1170]) { const id = near(h, mains); if (id && meals.length > 2) mains.push(id); }
   mains.forEach(id => kind[id] = 'main');
   const wt = {bf: 1, main: 1.4, snack: 0.7}, wsum = meals.reduce((t, m) => t + wt[kind[m.id]], 0);
+  // carbo: mais nas refeições de 1 a 3h30 antes do treino e nas até 2h30 depois (recuperação)
+  const trm = toMin(g.tr), nearTr = m => { const t = mealTime(m); if (trm == null || t == null) return false; const d = t - trm; return (d >= -210 && d <= -60) || (d >= 0 && d <= 150); };
+  const wc = m => wt[kind[m.id]] * (nearTr(m) ? 1.5 : 1), wcsum = meals.reduce((t, m) => t + wc(m), 0);
   const F = n => food('b:' + slug(n)) || allFoods().find(f => f.n === n);
   const rq = q => q >= 20 ? Math.round(q / 5) * 5 : Math.round(q);
   const out = {}; let snackN = 0;
   for (const m of meals) {
-    const share = wt[kind[m.id]] / wsum, tg = {p: P * share, c: C * share, g: G * share};
+    const share = wt[kind[m.id]] / wsum, tg = {p: P * share, c: C * wc(m) / wcsum, g: G * share};
     // itens fixos (folhas, legumes, feijão, iogurte, fruta) e variáveis (proteína, carbo, gordura).
     // As variáveis são acertadas juntas, uma de cada vez, até os três macros baterem (cada uma resolve o seu macro).
     const items = [];
@@ -959,13 +1111,13 @@ function planGenerate() {
       return {id: `${m.id}-g${i}`, opts: x.list.map(n => F(n)).filter(Boolean).map((f, j) => ({f: f.id, q: j ? rq(v0 / (f[key] || 1)) : x.q})).filter(o => o.q > 0)};
     });
   }
-  const v = {id: 'p' + uid(), from, name: 'Gerado em ' + shortDate(todayISO()), u: now(), meals: out, gen: {k, p: P, c: C, g: G, tdee: Math.round(tdee)}};
+  const v = {id: 'p' + uid(), from, name: 'Gerado em ' + shortDate(todayISO()), u: now(), meals: out, mealsCfg: meals, gen: {k, p: P, c: C, g: G, tdee: Math.round(tdee)}};
   (S.planVers ||= []).push(v); S.plan.u = now(); S.settings.u = now(); rotatePlans(); cur.planV = v.id; save(); closeSheet(); render();
   toast(`Plano gerado: ${fmt0(k)} kcal (gasto estimado ${fmt0(tdee)})`);
 }
 function renderPlan() {
   const P = editPlan(), vers = allPlans(), t0 = todayISO();
-  const tot0 = S.settings.meals.reduce((t, m) => addM(t, (P.meals[m.id] || []).reduce((a, it) => { const f = food(it.opts[0]?.f); return f ? addM(a, macrosOf(f, it.opts[0].q)) : a; }, ZERO)), ZERO);
+  const tot0 = pmeals(P).reduce((t, m) => addM(t, (P.meals[m.id] || []).reduce((a, it) => { const f = food(it.opts[0]?.f); return f ? addM(a, macrosOf(f, it.opts[0].q)) : a; }, ZERO)), ZERO);
   const vlabel = v => `${v.from ? (v.from > t0 ? 'a partir de ' : 'desde ') + shortDate(v.from) : 'desde o início'}${v.name ? ' · ' + esc(v.name) : ''}`;
   let html = `<section class="card"><h2>Plano alimentar <span class="sub">${P === S.plan ? 'valendo hoje' : (P.from || '') > t0 ? 'futuro' : 'antigo'}</span></h2>
     ${vers.length > 1 ? `<div class="chips" style="margin-bottom:10px">${vers.map(v => `<button class="chip ${v === P ? 'on' : ''}" data-action="plan-ver" data-id="${v.id}">${vlabel(v)}${v === S.plan ? ' ✓' : ''}</button>`).join('')}</div>` : ''}
@@ -980,7 +1132,7 @@ function renderPlan() {
       ${vers.length > 1 ? `<button class="linkish small" data-action="plan-del-ver">Apagar esta versão</button>` : ''}
     </div>
     <div class="small muted" style="margin-top:8px">Cada dia é medido pelo plano que valia nele. A primeira opção de cada item é a prescrita, as outras são substituições. Toque no nome da refeição para mudar horário e nome, e nas gramas para editar.</div></section>`;
-  for (const [mi, m] of S.settings.meals.entries()) {
+  for (const [mi, m] of pmeals(P).entries()) {
     const items = P.meals[m.id] || [];
     let tot = ZERO;
     for (const it of items) { const f = food(it.opts[0]?.f); if (f) tot = addM(tot, macrosOf(f, it.opts[0].q)); }
@@ -1135,7 +1287,7 @@ function trainingCalendar(weeks = 8) {
 /* ---------- relatórios ---------- */
 const mealTime = m => { const x = m.name.match(/(\d{1,2}):(\d{2})/); return x ? +x[1] * 60 + +x[2] : null; };
 const freeCount = (from, to) => Object.keys(S.days).filter(d => d >= from && d <= to).reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0);
-const planDayTotal = date => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id, date)), ZERO);
+const planDayTotal = date => pmeals(date ? planFor(date) : S.plan).reduce((t, m) => addM(t, planMealTotal(m.id, date)), ZERO);
 // Equilibrar entre dias (opcional): o que passou ou faltou num dia vai inteiro para o dia seguinte
 // se couber no teto (20% da meta). Se não couber, divide igual em 2 dias; se ainda passar, em 3
 // (e aí cada dia fica no teto). Proteína é piso: só a falta é compensada. A refeição livre entra
@@ -1145,8 +1297,9 @@ const CARRY_DAYS = 3, CARRY_CAP = 0.20;
 function dayDev(d) {
   const x = S.days[d];
   if (!x || !dayHasFood(x)) return {p: 0, c: 0, g: 0};
-  let eat = ZERO, plan = ZERO;
-  for (const m of S.settings.meals) { if (freePending(freeOf(x, m.id))) continue; eat = addM(eat, mealTotal(x, m.id)); plan = addM(plan, planMealTotal(m.id, d)); }
+  let eat = dayTotal(x), plan = planDayTotal(d);
+  const neg = v => ({k: -v.k, p: -v.p, c: -v.c, g: -v.g});
+  for (const [mid, f] of Object.entries(x.free || {})) if (freePending(f)) { eat = addM(eat, neg(mealTotal(x, mid))); plan = addM(plan, neg(planMealTotal(mid, d))); }
   const a = carryDelta(d);
   return {p: eat.p - plan.p - a.p, c: eat.c - plan.c - a.c, g: eat.g - plan.g - a.g};
 }
@@ -1692,16 +1845,16 @@ function renderHome() {
   const remind = [];
 
   // refeições atrasadas
-  const late = S.settings.meals.filter(m => { const mt = mealTime(m); return mt != null && nowMin > mt + 60 && !(day.meals[m.id] || []).length && !freeOf(day, m.id); });
+  const late = !mod('diet') ? [] : S.settings.meals.filter(m => { const mt = mealTime(m); return mt != null && nowMin > mt + 60 && !(day.meals[m.id] || []).length && !freeOf(day, m.id); });
   if (late.length) remind.push(['warn', `${late.length === 1 ? esc(late[0].name.replace(/^.*?·\s*/, '')) + ' ainda sem registro' : late.length + ' refeições já passaram e estão sem registro'}`, 'go', 'alim', 'dia', 'Marcar']);
-  if (pt?.label && day.gym == null && nowMin >= 17 * 60) remind.push(['warn', `Treino de ${esc(pt.label)} ainda não marcado`]);
+  if (mod('gym') && pt?.label && day.gym == null && nowMin >= 17 * 60) remind.push(['warn', `Treino de ${esc(pt.label)} ainda não marcado`]);
   const y = getDay(addDays(t, -1));
-  if (!dayHasFood(y) && Object.keys(S.days).some(d => d < t && dayHasFood(S.days[d]))) remind.push(['soft', 'Ontem ficou sem registro de dieta', 'goto-day', addDays(t, -1), '', 'Abrir']);
+  if (mod('diet') && !dayHasFood(y) && Object.keys(S.days).some(d => d < t && dayHasFood(S.days[d]))) remind.push(['soft', 'Ontem ficou sem registro de dieta', 'goto-day', addDays(t, -1), '', 'Abrir']);
   const [monday, sunday] = weekOf(t);
   const freeWeek = freeCount(monday, sunday), freeMax = S.settings.freeMax || 2;
-  if (freeWeek > freeMax) remind.push(['warn', `${freeWeek} refeições livres nesta semana (limite ${freeMax})`]);
+  if (mod('diet') && freeWeek > freeMax) remind.push(['warn', `${freeWeek} refeições livres nesta semana (limite ${freeMax})`]);
   const nPend = pendingFree().length;
-  if (nPend) remind.push(['soft', `${nPend} ${nPend === 1 ? 'refeição livre' : 'refeições livres'} com macros pendentes`]);
+  if (mod('diet') && nPend) remind.push(['soft', `${nPend} ${nPend === 1 ? 'refeição livre' : 'refeições livres'} com macros pendentes`]);
   const water = day.water || 0, wGoal = S.settings.water || 3000;
 
   // o que o plano previa até agora = refeições cujo horário já chegou
@@ -1725,31 +1878,31 @@ function renderHome() {
 
   <section class="card goals">
     <h2>Metas do dia <span class="sub">agora ${String(Math.floor(nowMin / 60)).padStart(2, '0')}:${String(nowMin % 60).padStart(2, '0')}</span></h2>
-    ${goalRow('Água', water / 1000, wGoal / 1000 * dayFrac(nowMin), wGoal / 1000, ' L', 'w', fmt1)}
+    ${mod('water') ? goalRow('Água', water / 1000, wGoal / 1000 * dayFrac(nowMin), wGoal / 1000, ' L', 'w', fmt1) : ''}
     <div class="todo">
-      ${todoRow('gym', day.gym === true, 'Musculação', day.gym === true ? esc(day.gymT || 'feito') : !pt ? '' : pt.label ? esc(pt.label) + (pt.deload ? ' · deload' : '') : 'hoje é descanso')}
-      ${todoRow('cardio', cmin > 0, 'Aeróbico', cmin ? (day.cardio || []).map(c => `${esc(c.t)} ${c.min} min`).join(' · ') : cardioGoal ? `meta ${cardioGoal} min` : 'livre hoje')}
-      ${supps().map((sp, i) => todoRow('supp', !!(day.supp || {})[sp], esc(sp), '', i)).join('')}
+      ${!mod('gym') ? '' : todoRow('gym', day.gym === true, 'Musculação', day.gym === true ? esc(day.gymT || 'feito') : !pt ? '' : pt.label ? esc(pt.label) + (pt.deload ? ' · deload' : '') : 'hoje é descanso')}
+      ${!mod('cardio') ? '' : todoRow('cardio', cmin > 0, 'Aeróbico', cmin ? (day.cardio || []).map(c => `${esc(c.t)} ${c.min} min`).join(' · ') : cardioGoal ? `meta ${cardioGoal} min` : 'livre hoje')}
+      ${!mod('supps') ? '' : supps().map((sp, i) => todoRow('supp', !!(day.supp || {})[sp], esc(sp), '', i)).join('')}
     </div>
-    <div data-action="more" data-k="macros" class="tap">${goalRow('Calorias', tot.k, shouldPlan.k, plan.k, ' kcal', 'k')}<div class="gr-s">${moreOpen.macros ? 'esconder macros ▴' : 'ver proteína, carbo e gordura ▾'}</div></div>
+    ${!mod('diet') ? '' : `<div data-action="more" data-k="macros" class="tap">${goalRow('Calorias', tot.k, shouldPlan.k, plan.k, ' kcal', 'k')}<div class="gr-s">${moreOpen.macros ? 'esconder macros ▴' : 'ver proteína, carbo e gordura ▾'}</div></div>
     ${carryA.k ? `<div class="small muted" style="margin-top:6px">Meta de hoje ajustada pelos dias anteriores: ${carryTxt(carryA)}</div>` : ''}
-    ${!moreOpen.macros ? '' : `<div class="gr-macros">${['p', 'c', 'g'].map(m => `<div><span>${({p: 'Prot.', c: 'Carbo', g: 'Gord.'})[m]}</span><b>${fmt0(tot[m])}</b><small>agora ${fmt0(shouldPlan[m])} · meta ${fmt0(plan[m])} g</small></div>`).join('')}</div>`}
+    ${!moreOpen.macros ? '' : `<div class="gr-macros">${['p', 'c', 'g'].map(m => `<div><span>${({p: 'Prot.', c: 'Carbo', g: 'Gord.'})[m]}</span><b>${fmt0(tot[m])}</b><small>agora ${fmt0(shouldPlan[m])} · meta ${fmt0(plan[m])} g</small></div>`).join('')}</div>`}`}
   </section>
 
   ${remind.length ? `<section class="reminders">${remind.map(([cls, txt, act, a1, a2, lab]) => `<div class="rem ${cls}"><span>${cls === 'warn' ? '!' : '•'}</span><div>${txt}</div>${act ? `<button class="btn sm" data-action="${act}" ${act === 'go' ? `data-area="${a1}" data-sub="${a2}"` : `data-d="${a1}"`}>${lab}</button>` : ''}</div>`).join('')}</section>` : ''}
 
-  <section class="card">
+  ${!mod('water') ? '' : `<section class="card">
     <h2>Água <span class="sub">${fmt1(water / 1000)} de ${fmt1(wGoal / 1000)} L</span></h2>
     <div class="row"><button class="btn soft sm" data-action="water" data-ml="250">+250 ml</button>${moreOpen.water ? `${[500, 750].map(ml => `<button class="btn soft sm" data-action="water" data-ml="${ml}">+${ml} ml</button>`).join('')}${water ? '<button class="btn sm" data-action="water" data-ml="-250" aria-label="Tirar 250 ml">−</button>' : ''}` : ''}<button class="btn sm more-b" data-action="more" data-k="water" aria-label="Mais opções">${moreOpen.water ? '×' : '⋯'}</button></div>
-  </section>
+  </section>`}
 
 
 
-  <div class="section-title">Próxima refeição</div>
+  ${!mod('diet') ? '' : `<div class="section-title">Próxima refeição</div>
   ${dayCompNotice(t)}${next ? mealCardHtml(t, next, true) : '<section class="card"><b>Todas as refeições de hoje registradas ✓</b></section>'}
   <button class="btn soft wide" data-action="go" data-area="alim" data-sub="dia">Ver todas as refeições</button>
 
-  ${pendingFreeCard()}`;
+  ${pendingFreeCard()}`}`;
   bindCharts();
 }
 
@@ -1873,7 +2026,8 @@ function evoTiles(start) {
   const t = todayISO(), food = d => d && dayHasFood(d);
   const fmtD = (v, u, f = fmt1) => v == null || Math.abs(v) < 0.05 ? '' : `${v > 0 ? '+' : '−'}${f(Math.abs(v))}${u} no período`;
   const tiles = [];
-  const tile = (k, title, big, sub, pts) => tiles.push(`<button class="evo-tile" data-action="evo" data-k="${k}"><span class="et-t">${title}</span><b class="et-v">${big}</b><span class="et-s">${sub || '&nbsp;'}</span>${sparkSvg(pts || [])}</button>`);
+  const TM = {peso: 'body', gordura: 'body', medidas: 'nutri', kcal: 'diet', macros: 'diet', livre: 'diet', agua: 'water', aerobico: 'cardio', musc: 'gym'};
+  const tile = (k, title, big, sub, pts) => mod(TM[k]) && tiles.push(`<button class="evo-tile" data-action="evo" data-k="${k}"><span class="et-t">${title}</span><b class="et-v">${big}</b><span class="et-s">${sub || '&nbsp;'}</span>${sparkSvg(pts || [])}</button>`);
   // peso: a balança com mais pesagens no período
   const sc = scales().map(x => ({x, pts: seriesOf(x.f, start)})).sort((a, b) => b.pts.length - a.pts.length)[0];
   if (sc && sc.pts.length) { const p = sc.pts; tile('peso', 'Peso', fmt1(p[p.length - 1].y) + ' kg', fmtD(p[p.length - 1].y - p[0].y, ' kg') || esc(sc.x.n), p); } else tile('peso', 'Peso', '—', 'sem pesagens');
@@ -1900,7 +2054,9 @@ function evoTiles(start) {
 function renderEvo() {
   const start = rangeStart();
   const sel = evoSel, all = sel === 'tudo', want = k => all || sel === k;
-  const chips = EVO.map(([k, l]) => `<button class="chip ${k === sel ? 'on' : ''}" data-action="evo" data-k="${k}">${l}</button>`).join('');
+  const evoOn = k => ({peso: 'body', gordura: 'body', medidas: 'nutri', kcal: 'diet', macros: 'diet', livre: 'diet', agua: 'water', aerobico: 'cardio', musc: 'gym'})[k] ? mod(({peso: 'body', gordura: 'body', medidas: 'nutri', kcal: 'diet', macros: 'diet', livre: 'diet', agua: 'water', aerobico: 'cardio', musc: 'gym'})[k]) : true;
+  if (!evoOn(evoSel)) evoSel = 'tudo';
+  const chips = EVO.filter(([k]) => evoOn(k)).map(([k, l]) => `<button class="chip ${k === sel ? 'on' : ''}" data-action="evo" data-k="${k}">${l}</button>`).join('');
   const rangeBtns = [[30, '30 dias'], [90, '90 dias'], [365, '1 ano'], [0, 'Tudo']].map(([v, l]) => `<button class="${cur.range === v ? 'on' : ''}" data-action="range" data-v="${v}">${l}</button>`).join('');
   const food = d => d && dayHasFood(d);
   const card = (title, sub, body) => `<section class="card"><h2>${title} <span class="sub">${sub}</span></h2>${body}</section>`;
@@ -2110,12 +2266,16 @@ function renderSettings() {
   const st = S.settings;
   view.innerHTML = `<div class="home-head"><div class="eyebrow">Ajustes</div><h1>Configurações</h1></div>
   <div class="small muted" style="margin:0 4px 12px">As configurações de cada assunto ficam no fim da própria aba: Dieta › Plano, Treino e Medidas.</div>
+  <section class="card"><h2>O que acompanhar</h2>
+    <div class="small muted" style="margin-bottom:8px">Desligue o que você não usa: some das telas, das tarefas e da evolução. Nada é apagado.</div>
+    ${MODS.map(([k, l, d]) => `<label class="row mod-row"><input type="checkbox" data-mod="${k}" ${mod(k) ? 'checked' : ''} ${k === 'nutri' && !mod('body') ? 'disabled' : ''}><span><b>${l}</b><br><span class="small muted">${d}</span></span></label>`).join('')}
+    <button class="linkish small" data-action="wiz-start" style="margin-top:8px">Refazer o passo a passo</button></section>
   <div class="section-title">Dados</div>
   <section class="card"><h2>Backup</h2>
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 63 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 64 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -2223,11 +2383,19 @@ document.addEventListener('click', ev => {
       render(); toast('Ajuste aplicado', undoComp);
       break;
     }
-    case 'owner': {
-      S.settings.owner = el.dataset.v; S.settings.u = now(); save(); render();
-      toast('Comece montando seu plano em Dieta › Plano');
-      break;
+    case 'owner': S.settings.owner = el.dataset.v; S.settings.wiz = 0; S.settings.u = now(); save(); render(); break;
+    case 'wiz-start': S.settings.wiz = 0; save(); render(); scrollTo(0, 0); break;
+    case 'wiz-back': S.settings.wiz = Math.max(0, S.settings.wiz - 1); save(); render(); scrollTo(0, 0); break;
+    case 'wiz-next': {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      const n = wizSteps().length;
+      if (S.settings.wiz >= n - 1) { delete S.settings.wiz; if (!S.settings.splitStart && Object.values(S.settings.split).some(Boolean)) S.settings.splitStart = todayISO(); cur.area = 'hoje'; }
+      else S.settings.wiz++;
+      S.settings.u = now(); save(); render(); scrollTo(0, 0); break;
     }
+    case 'browser-ok': localStorage.setItem('diario-browser-ok', '1'); render(); break;
+    case 'install-now': if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); } break;
+    case 'copy-link': navigator.clipboard?.writeText(location.href.split('#')[0]).then(() => toast('Link copiado'), () => toast(location.href)); break;
     case 'more': moreOpen[el.dataset.k] = !moreOpen[el.dataset.k]; render(); break;
     case 'todo': {
       const k = el.dataset.k, d0 = getDay(date);
@@ -2476,7 +2644,7 @@ document.addEventListener('click', ev => {
     case 'plan-new-ok': {
       const from = $('#pn-from').value, name = $('#pn-name').value.trim(), copy = $('#pn-copy').checked;
       if (!from) { toast('Escolha a data de início'); break; }
-      const v = {id: 'p' + uid(), from, name, u: now(), meals: copy ? JSON.parse(JSON.stringify(editPlan().meals)) : {}};
+      const v = {id: 'p' + uid(), from, name, u: now(), meals: copy ? JSON.parse(JSON.stringify(editPlan().meals)) : {}, mealsCfg: JSON.parse(JSON.stringify(pmeals(editPlan())))};
       (S.planVers ||= []).push(v); S.plan.u = now(); rotatePlans(); cur.planV = v.id; save(); closeSheet(); render();
       toast(from > todayISO() ? `Começa a valer em ${shortDate(from)}` : 'Versão criada'); break;
     }
@@ -2490,6 +2658,13 @@ document.addEventListener('click', ev => {
     }
     case 'plan-gen': planGenSheet(); break;
     case 'plan-gen-ok': planGenerate(); break;
+    case 'plan-gen-next': planGenNext(); break;
+    case 'plan-gen-addmeal': {
+      const i = sheetCtx.n++, row = document.createElement('div');
+      row.className = 'row pg-meal'; row.style.cssText = 'margin-bottom:6px;gap:8px';
+      row.innerHTML = `<input type="checkbox" id="pgm-on-${i}" checked><input class="input" type="time" id="pgm-t-${i}" value="15:00" style="width:128px;flex:none"><input class="input" id="pgm-n-${i}" value="Lanche">`;
+      el.before(row); break;
+    }
     case 'plan-add-item': {
       const mealId = el.dataset.meal;
       pickFood('Item do plano (opção prescrita)', (fid, q) => {
@@ -2520,12 +2695,12 @@ document.addEventListener('click', ev => {
 
     case 'range': cur.range = +el.dataset.v; render(); break;
     case 'export': exportData(); break;
-    case 'add-meal': S.settings.meals.push({id: 'm' + uid(), name: 'Nova refeição'}); S.settings.u = now(); save(); render(); break;
+    case 'add-meal': pmeals(editPlan()).push({id: 'm' + uid(), name: 'Nova refeição'}); S.settings.u = now(); S.plan.u = now(); save(); render(); break;
     case 'del-meal': {
-      const i = +el.dataset.i;
-      const removed = S.settings.meals.splice(i, 1)[0];
-      S.settings.u = now(); save(); render();
-      toast(`${removed.name} removida`, () => { S.settings.meals.splice(i, 0, removed); save(); render(); });
+      const i = +el.dataset.i, arr = pmeals(editPlan());
+      const removed = arr.splice(i, 1)[0];
+      S.settings.u = now(); S.plan.u = now(); save(); render();
+      toast(`${removed.name} removida`, () => { arr.splice(i, 0, removed); save(); render(); });
       break;
     }
   }
@@ -2561,12 +2736,13 @@ document.addEventListener('change', ev => {
     const P = editPlan(); if (t.id === 'pv-from') P.from = t.value || ''; else P.name = t.value.trim();
     S.plan.u = now(); rotatePlans(); cur.planV = P.id; save(); render(); return;
   }
+  if (t.dataset.mod) { (S.settings.mods ||= {})[t.dataset.mod] = t.checked; S.settings.u = now(); save(); render(); return; }
   if (t.dataset.planQ != null) {
     const [mid, iid, oi] = t.dataset.planQ.split('|'), it = (editPlan().meals[mid] || []).find(x => x.id === iid), q = parseFloat(t.value.replace(',', '.'));
     if (it && it.opts[+oi] && q > 0) { it.opts[+oi].q = q; S.plan.u = now(); save(); render(); }
     return;
   }
-  if (t.dataset.mealName != null) { S.settings.meals[+t.dataset.mealName].name = t.value.trim() || 'Refeição'; S.settings.u = now(); save(); return; }
+  if (t.dataset.mealName != null) { pmeals(editPlan())[+t.dataset.mealName].name = t.value.trim() || 'Refeição'; S.settings.u = now(); S.plan.u = now(); save(); render(); return; }
   if (t.dataset.split != null) { S.settings.split[t.dataset.split] = t.value.trim(); S.settings.u = now(); save(); return; }
   if (t.id === 's-start') { S.settings.splitStart = t.value; S.settings.u = now(); save(); return; }
   if (t.id === 's-del') {
