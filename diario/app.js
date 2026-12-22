@@ -376,6 +376,8 @@ function recentOi(it, date) {
 const skipped = (day, mid, it) => ((day.adj || {})[it.id] === 0) && !(day.meals[mid] || []).some(e => e.pl === it.id && e.q > 0);
 // "na meta" é sobre kcal e macros, não sobre quantos alimentos foram marcados
 const TOL = {p: 5, c: 10, g: 5};
+// assistente: mais sensível que o status da refeição, para um saldo pequeno (ex.: −8 g de carbo) ainda virar sugestão
+const STOL = {p: 3, c: 5, g: 3};
 // saldo fixo dos 3 macros da refeição: P −17 · C 0 ✓ · G +14 g
 function macroBal(mt, pt) {
   return ['p', 'c', 'g'].map(m => {
@@ -1094,7 +1096,7 @@ function compState(date) {
   }
   // proteína é piso: sobra de proteína não vira sugestão de reduzir
   if (def.p < 0) { def.k -= def.p * 4; def.p = 0; }
-  const short = def.p >= 5 || def.c >= 10 || def.g >= 5, over = def.p <= -8 || def.c <= -10 || def.g <= -5;
+  const short = def.p >= STOL.p || def.c >= STOL.c || def.g >= STOL.g, over = def.c <= -STOL.c || def.g <= -STOL.g;
   if (!short && !over) return null;
   const remaining = meals.filter(x => !past.includes(x) && !freeOf(day, x.id));
   return {def, next, remaining};
@@ -1227,12 +1229,22 @@ function liveAdj(date) {
   return {adj, extra};
 }
 // parte do saldo do dia que cabe a cada refeição que ainda vai acontecer (proporcional ao tamanho dela no plano)
+// parte do saldo do dia para cada refeição, proporcional ao tamanho. Se a parte de uma refeição
+// é pequena demais para ajustar, ela passa para a próxima (a última fica com o que sobrar),
+// para que um saldo pequeno não se perca dividido em pedaços que nunca viram sugestão.
 function mealShare(cs, mid) {
   const tot = cs.remaining.reduce((t, m) => t + (planMealTotal(m.id).k || 1), 0);
-  const f = (planMealTotal(mid).k || 1) / tot;
-  return {k: cs.def.k * f, p: cs.def.p * f, c: cs.def.c * f, g: cs.def.g * f};
+  let acc = {k: 0, p: 0, c: 0, g: 0};
+  for (let i = 0; i < cs.remaining.length; i++) {
+    const m = cs.remaining[i], f = (planMealTotal(m.id).k || 1) / tot, last = i === cs.remaining.length - 1;
+    for (const k of ['k', 'p', 'c', 'g']) acc[k] += cs.def[k] * f;
+    const take = last || !shareOk(acc);
+    if (m.id === mid) return take ? acc : {k: 0, p: 0, c: 0, g: 0};
+    if (take) acc = {k: 0, p: 0, c: 0, g: 0};
+  }
+  return {k: 0, p: 0, c: 0, g: 0};
 }
-const shareOk = d => ['p', 'c', 'g'].every(m => Math.abs(d[m]) <= TOL[m]);
+const shareOk = d => ['p', 'c', 'g'].every(m => Math.abs(d[m]) < STOL[m]);
 function compHtml(date, mid) {
   const dd = S.days[date] || {};
   const cs = compState(date);
@@ -1244,7 +1256,7 @@ function compHtml(date, mid) {
   if (!cs.remaining.some(m => m.id === mid)) return '';
   const day = getDay(date), m = S.settings.meals.find(x => x.id === mid);
   const share = mealShare(cs, mid);
-  if (shareOk(share)) return isNext ? `<div class="comp-off small muted">Saldo do dia: ${balTxt(cs.def)}. Esta refeição já está redonda; o ajuste fica para as próximas.</div>` : '';
+  if (shareOk(share)) return isNext ? `<div class="comp-off small muted">Saldo do dia: ${balTxt(cs.def)}. Esta refeição já está redonda; o ajuste fica para ${(t => t ? esc(t.name || t.id) : 'as próximas')(cs.remaining.find(m => !shareOk(mealShare(cs, m.id))))}.</div>` : '';
   const pend = (S.plan.meals[mid] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !(day.meals[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
     .map(it => { const oi = (day.adjO || {})[it.id] != null ? planOi(date, it) : recentOi(it, date); const q = (day.adj || {})[it.id] ?? it.opts[oi].q; return {it, oi, f: food(it.opts[oi].f), q, meal: m}; });
   const opts = compOptions(share, pend, date, mid);
@@ -1262,7 +1274,7 @@ function compHtml(date, mid) {
 let compCache = {}, undoComp = () => {}, compSplit = true, compMore = {}, compOpen = {};
 // saldo dos 3 macros com sinal de quem comeu (def>0 = faltou → negativo)
 function balTxt(def) {
-  return ['p', 'c', 'g'].map(m => { const d = -Math.round(def[m]), ok = Math.abs(d) <= TOL[m]; return `${m.toUpperCase()} ${d > 0 ? '+' + d : d < 0 ? '−' + -d : '0'}${ok ? ' ✓' : ''}`; }).join(' · ') + ' g';
+  return ['p', 'c', 'g'].map(m => { const d = -Math.round(def[m]), ok = Math.abs(d) < STOL[m]; return `${m.toUpperCase()} ${d > 0 ? '+' + d : d < 0 ? '−' + -d : '0'}${ok ? ' ✓' : ''}`; }).join(' · ') + ' g';
 }
 // divide x gramas em n partes de 5 em 5 g (a primeira refeição leva a sobra)
 function splitQ(x, n) {
@@ -1774,7 +1786,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 43 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 44 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
