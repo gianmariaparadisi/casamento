@@ -579,6 +579,7 @@ function renderDay() {
   const cardio = day.cardio || [];
   const cmin = cardio.reduce((s, c) => s + (c.min || 0), 0);
   if (showT) html += `<section class="card"><h2>Últimos 7 dias <span class="sub">previsto x feito</span></h2>${trainWeekHtml(todayISO(), date)}</section>
+  ${muscleCardHtml(date)}
   <section class="card">
     <h2>Musculação ${pt ? `<span class="sub">Previsto: ${pt.label ? esc(pt.label) : 'descanso'}${pt.deload ? ' · semana de deload' : ''}</span>` : ''}</h2>
     <div class="row wrap">
@@ -589,6 +590,7 @@ function renderDay() {
       ${day.gym ? `<select class="input" style="width:auto;flex:1" data-field="gymT" aria-label="Tipo de treino">
         <option value="">Tipo…</option>${GYM_TYPES.map(t => `<option ${day.gymT === t ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     </div>
+    ${day.gym ? gymMusclesEditHtml(day) : ''}
     <h3>Aeróbico ${cmin ? `· ${cmin} min` : ''}</h3>
     ${cardio.length ? `<ul class="cardio-list">${cardio.map(c => `<li><span style="flex:1">${esc(c.t)}</span><b>${c.min} min</b><button class="x-btn" data-action="del-cardio" data-id="${c.id}" aria-label="Remover">×</button></li>`).join('')}</ul>` : ''}
     <div class="row" style="margin-top:8px">
@@ -1470,6 +1472,78 @@ function trainWeekHtml(t, sel = t) {
   return `<div class="tweek">${cells}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>
     <div class="legend" style="margin-top:6px"><span><i class="lg-cardio"></i>aeróbico ${w.need}+ min</span><span>toque num dia para abrir</span></div>`;
 }
+// ---- grupos musculares: estímulos na semana (meta 2x, espaçados) e recuperação ----
+// nível 1 = principais, 2 = secundários, 3 = terciários; rec = dias para recuperar
+const MUSCLES = [
+  ['peito', 'Peito', 1], ['costas', 'Costas', 1], ['ombro-l', 'Ombro lateral', 1], ['quad', 'Quadríceps', 1], ['post', 'Posterior de coxa', 1], ['gluteo', 'Glúteos', 1],
+  ['ombro-a', 'Ombro anterior', 2], ['ombro-p', 'Ombro posterior', 2], ['biceps', 'Bíceps', 2], ['triceps', 'Tríceps', 2], ['pant', 'Panturrilha', 2], ['trap', 'Trapézio', 2],
+  ['antebraco', 'Antebraço', 3], ['abdut', 'Abdutores', 3], ['adut', 'Adutores', 3], ['abd', 'Abdômen', 3], ['obliq', 'Oblíquos', 3], ['lombar', 'Lombar', 3],
+].map(([id, n, t]) => ({id, n, t, rec: t === 1 ? 3 : 2}));
+const TIER_N = {1: 'Principais', 2: 'Secundários', 3: 'Terciários'};
+// 1 = estímulo direto, 0.5 = indireto (ajuda, mas conta meio)
+const TYPE_MUSCLES = {
+  Push: {peito: 1, 'ombro-a': 1, 'ombro-l': 1, triceps: 1},
+  Pull: {costas: 1, 'ombro-p': 1, biceps: 1, trap: 1, antebraco: 0.5, lombar: 0.5},
+  Legs: {quad: 1, post: 1, gluteo: 1, pant: 1, adut: 0.5, abdut: 0.5, lombar: 0.5},
+  Inferiores: {quad: 1, post: 1, gluteo: 1, pant: 1, adut: 1, abdut: 1, abd: 0.5, obliq: 0.5},
+  Superiores: {peito: 1, costas: 1, 'ombro-l': 1, 'ombro-a': 0.5, 'ombro-p': 0.5, biceps: 1, triceps: 1, trap: 0.5},
+  'Full body': {peito: 0.5, costas: 0.5, 'ombro-l': 0.5, quad: 0.5, post: 0.5, gluteo: 0.5, biceps: 0.5, triceps: 0.5, abd: 0.5},
+};
+const MUSCLE_GOAL = 2;
+const gymMuscles = x => x && x.gym === true ? (x.gymM || TYPE_MUSCLES[x.gymT] || {}) : {};
+// para cada músculo: estímulos nos últimos 7 dias (sessões em dias seguidos contam uma vez), dias desde o último, % recuperado
+function muscleState(t) {
+  const out = {};
+  for (const m of MUSCLES) {
+    let cnt = 0, lastCounted = null, last = null, lastW = 0;
+    for (let i = 6; i >= 0; i--) {
+      const d = addDays(t, -i), w = gymMuscles(S.days[d])[m.id] || 0;
+      if (!w) continue;
+      if (lastCounted == null || i <= lastCounted - 2) { cnt += w; lastCounted = i; } else if (w > lastW) cnt += w - lastW;
+      last = i; lastW = w;
+    }
+    if (last == null) for (let i = 7; i <= 14; i++) if (gymMuscles(S.days[addDays(t, -i)])[m.id]) { last = i; break; }
+    const rec = last == null ? 1 : Math.min(1, last / m.rec);
+    out[m.id] = {cnt: Math.min(cnt, 9), last, rec};
+  }
+  return out;
+}
+// sugestão: o treino que mais cobre o que falta na semana entre os músculos já recuperados
+function trainSuggest(t, ms = muscleState(t)) {
+  const tw = {1: 3, 2: 2, 3: 1};
+  let best = null;
+  for (const [type, mm] of Object.entries(TYPE_MUSCLES)) {
+    let sc = 0; const need = [];
+    for (const m of MUSCLES) {
+      const w = mm[m.id]; if (!w) continue; const st = ms[m.id], miss = Math.max(0, MUSCLE_GOAL - st.cnt);
+      sc += w * tw[m.t] * (st.rec >= 1 ? miss : -2 * (1 - st.rec) - 0.5);
+      if (miss > 0 && st.rec >= 1 && w === 1) need.push(m);
+    }
+    if (!best || sc > best.sc) best = {type, sc, need};
+  }
+  return best && best.sc > 0 ? best : null;
+}
+function muscleCardHtml(t) {
+  const ms = muscleState(t), x = S.days[t] || {}, trained = x.gym === true;
+  const sug = !trained && trainSuggest(t, ms), pt = plannedTraining(t);
+  const tm = trained && t === todayISO() && trainSuggest(addDays(t, 1));
+  const head = trained ? `Hoje: <b>${esc(x.gymT || 'treino')}</b> ✓${tm ? `<br><span class="muted">amanhã: ${esc(tm.type)}${tm.need.length ? ` (falta ${tm.need.map(m => esc(m.n)).join(', ')})` : ''}</span>` : ''}`
+    : sug ? `Sugestão para hoje: <b>${esc(sug.type)}</b>${pt && pt.label && pt.label !== sug.type ? ` <span class="muted">(previsto: ${esc(pt.label)})</span>` : ''}${sug.need.length ? `<br><span class="muted">falta na semana: ${sug.need.map(m => esc(m.n)).join(', ')}</span>` : ''}`
+    : `Tudo em dia ou ainda recuperando: <b>descanso</b> ou aeróbico`;
+  const pill = m => { const st = ms[m.id], done = st.cnt >= MUSCLE_GOAL, recov = st.rec < 1;
+    const cls = done ? 'ok' : recov ? 'rec' : 'need';
+    return `<span class="mp ${cls}"><span class="mp-n">${esc(m.n)}</span><span class="mp-v">${fmt1(st.cnt).replace(/,0$/, '')}/${MUSCLE_GOAL}${recov ? ` · ${Math.round(st.rec * 100)}%` : ''}</span></span>`; };
+  const groups = [1, 2, 3].map(tier => `<h3>${TIER_N[tier]}</h3><div class="mps">${MUSCLES.filter(m => m.t === tier).map(pill).join('')}</div>`).join('');
+  return `<section class="card"><h2>Músculos <span class="sub">últimos 7 dias · meta ${MUSCLE_GOAL}x</span></h2>
+    <div class="small" style="line-height:1.5">${head}</div>${groups}
+    <div class="legend" style="margin-top:8px"><span><i class="lg-mp ok"></i>meta batida</span><span><i class="lg-mp need"></i>falta, já recuperado</span><span><i class="lg-mp rec"></i>recuperando</span></div></section>`;
+}
+// músculos do treino feito: toque alterna direto → indireto → não treinou
+function gymMusclesEditHtml(day) {
+  const mm = gymMuscles(day);
+  return `<div class="mps" style="margin-top:8px">${MUSCLES.map(m => { const w = mm[m.id] || 0; return `<button class="mp edit ${w === 1 ? 'ok' : w ? 'half' : ''}" data-action="gym-m" data-m="${m.id}"><span class="mp-n">${esc(m.n)}</span>${w === 0.5 ? '<span class="mp-v">indireto</span>' : ''}</button>`; }).join('')}</div>
+    <div class="small muted" style="margin-top:4px">Toque para marcar direto, indireto ou não treinado.</div>`;
+}
 // frase do dia: o que fazer hoje considerando a semana
 function trainTodayText(t) {
   const pt = plannedTraining(t), w = trainWeek(t), x = S.days[t] || {};
@@ -1912,7 +1986,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 56 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 57 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -2032,7 +2106,8 @@ document.addEventListener('click', ev => {
       else if (k === 'supp') { const n = supps()[+el.dataset.i]; editDay(date, d => { d.supp ||= {}; if (d.supp[n]) delete d.supp[n]; else d.supp[n] = true; }); render(); }
       break;
     }
-    case 'gym-done': editDay(date, d => { d.gym = true; d.gymT = el.dataset.t; }); closeSheet(); render(); break;
+    case 'gym-m': { const id = el.dataset.m; editDay(date, d => { const mm = {...gymMuscles(d)}; const w = mm[id] || 0; if (w === 1) mm[id] = 0.5; else if (w) delete mm[id]; else mm[id] = 1; d.gymM = mm; }); render(); break; }
+    case 'gym-done': editDay(date, d => { d.gym = true; d.gymT = el.dataset.t; delete d.gymM; }); closeSheet(); render(); break;
     case 'cardio-pick': $('#cs-type').value = el.dataset.t; document.querySelectorAll('#sheet .chip').forEach(c => c.classList.toggle('on', c === el)); break;
     case 'cardio-done': {
       const t = $('#cs-type').value.trim() || lastCardioType(), m = num($('#cs-min').value);
@@ -2320,7 +2395,7 @@ document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset.field) {
     const f = t.dataset.field;
-    if (f === 'gymT') { editDay(cur.date, d => { d.gymT = t.value; }); return; }
+    if (f === 'gymT') { editDay(cur.date, d => { d.gymT = t.value; delete d.gymM; }); render(); return; }
     const v = num(t.value);
     editDay(cur.date, d => { if (v == null) delete d[f]; else d[f] = v; });
     if (scales().some(sc => sc.f === f)) render();
