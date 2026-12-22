@@ -529,3 +529,20 @@ button, a, .food, .opt, .chip { touch-action: manipulation; }
 .lg-mp.ok { background: var(--good-soft); border-color: transparent; }
 .lg-mp.rec { background: var(--warn-soft); border-color: transparent; }
 .lg-mp.need { border-color: var(--accent); }
+
+.plan-mname { font-weight: 700; font-size: 15px; padding: 6px 8px; flex: 1; min-width: 0; }
+.plan-q { width: 64px; text-align: right; padding: 6px 8px; flex: none; }
+
+.cfg > summary { font-weight: 700; font-size: 15px; cursor: pointer; list-style: none; color: var(--muted); }
+.cfg > summary::-webkit-details-marker { display: none; }
+.cfg > summary::after { content: ' ▾'; }
+.cfg[open] > summary::after { content: ' ▴'; }
+.cfg-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cfg-sec h3 { margin: 0 0 8px; }
+
+.evo-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.evo-tile { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; color: var(--text); gap: 2px; min-height: 108px; }
+.et-t { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.et-v { font-size: 22px; font-weight: 800; }
+.et-s { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.spark { width: 100%; height: 28px; margin-top: auto; }

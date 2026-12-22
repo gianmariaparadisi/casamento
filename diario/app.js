@@ -316,8 +316,19 @@ function drawCalendar() {
 }
 
 /* ---------- aba Dia ---------- */
-function planMealTotal(mid) {
-  return (S.plan.meals[mid] || []).reduce((t, it) => { const f = food(it.opts[0]?.f); return f ? addM(t, macrosOf(f, it.opts[0].q)) : t; }, ZERO);
+// versões do plano: S.plan é a que vale hoje (é a que o Diário usa); S.planVers guarda as outras (antigas e futuras)
+const allPlans = () => [S.plan, ...(S.planVers || [])].sort((a, b) => (a.from || '').localeCompare(b.from || ''));
+function planFor(date) { let r = null; for (const v of allPlans()) if (!date || (v.from || '') <= date) r = v; return r || allPlans()[0]; }
+// troca a versão de hoje quando chega a data de uma versão nova
+function rotatePlans() {
+  const want = planFor(todayISO());
+  if (!want || want === S.plan) return false;
+  S.planVers = [S.plan, ...(S.planVers || []).filter(v => v !== want)];
+  S.plan = want; save(); return true;
+}
+function planMealTotal(mid, date) {
+  const P = date ? planFor(date) : S.plan;
+  return (P.meals[mid] || []).reduce((t, it) => { const f = food(it.opts[0]?.f); return f ? addM(t, macrosOf(f, it.opts[0].q)) : t; }, ZERO);
 }
 // faixa de ±10% conta como "na meta"
 function status(val, target) {
@@ -550,6 +561,8 @@ function renderDay() {
     </div>
     <datalist id="cardio-types">${cardioTypes().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
   </section>`;
+  if (showT) html += cfgTrain();
+  if (showC) html += cfgBody();
 
   view.innerHTML = html;
 }
@@ -767,7 +780,9 @@ function autoSubsHtml(subs, attrs) {
     <div class="top-l"><b>${esc(x.f.n)} · ${fmt0(x.q)} g</b></div><div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}</div></button>`; }).join('')
     + (subs.length > 4 ? `<button class="linkish small show-more" data-action="opts-more">Ver mais ${subs.length - 4} ${subs.length - 4 === 1 ? 'opção' : 'opções'} ▾</button>` : '');
 }
-function findPlanItem(mealId, itemId) { return (S.plan.meals[mealId] || []).find(i => i.id === itemId); }
+// versão aberta na aba Plano (para editar uma antiga ou uma futura)
+const editPlan = () => allPlans().find(v => v.id === cur.planV) || S.plan;
+function findPlanItem(mealId, itemId) { return (editPlan().meals[mealId] || []).find(i => i.id === itemId); }
 
 const RATE_ORD = {good: 0, warn: 1, bad: 2};
 function planOptsHtml(pi, currentOi, action, extra = '') {
@@ -835,15 +850,126 @@ function editEntrySheet(mealId, entryId) {
 }
 
 /* ---------- aba Plano ---------- */
+
+function planNewSheet() {
+  const P = editPlan();
+  openSheet(`<h2>Nova versão do plano</h2>
+    <div class="grid2"><div class="field"><label for="pn-from">Vale a partir de</label><input class="input" type="date" id="pn-from" value="${todayISO()}"></div>
+    <div class="field"><label for="pn-name">Nome</label><input class="input" id="pn-name" placeholder="ex.: Nutri janeiro"></div></div>
+    <label class="row" style="margin-top:10px;gap:8px"><input type="checkbox" id="pn-copy" checked> Começar com uma cópia de “${esc(P.name || (P.from ? 'desde ' + shortDate(P.from) : 'plano atual'))}”</label>
+    <div class="small muted" style="margin-top:6px">Os dias antes dessa data continuam medidos pelo plano anterior.</div>
+    <div class="row" style="margin-top:14px"><div class="spacer"></div><button class="btn primary" data-action="plan-new-ok">Criar</button></div>`);
+}
+// ---- gerador: perguntas → kcal e macros → refeições com alimentos da base e substituições ----
+function lastField(f) { for (const d of Object.keys(S.days).sort().reverse()) if (S.days[d][f] != null) return S.days[d][f]; return null; }
+function planGenSheet() {
+  const g = S.settings.gen || {};
+  const w = g.w || (myScales().map(sc => lastField(sc.f)).find(v => v != null)) || lastField('wN') || '';
+  const bf = g.bf ?? (lastField('bfS') ?? lastField('bfN') ?? '');
+  const h = g.h || ((S.assess || []).map(a => a.v && a.v.altura).filter(Boolean).pop()) || '';
+  const sel = (id, opts, v) => `<select class="input" id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${String(v) === String(k) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  openSheet(`<h2>Gerar plano por perguntas</h2>
+    <div class="grid2">
+      <div class="field"><label for="pg-sex">Sexo</label>${sel('pg-sex', [['m', 'Masculino'], ['f', 'Feminino']], g.sex || 'm')}</div>
+      <div class="field"><label for="pg-age">Idade</label><input class="input" id="pg-age" inputmode="numeric" value="${g.age || ''}"></div>
+      <div class="field"><label for="pg-w">Peso (kg)</label><input class="input" id="pg-w" inputmode="decimal" value="${dec(w)}"></div>
+      <div class="field"><label for="pg-h">Altura (cm)</label><input class="input" id="pg-h" inputmode="numeric" value="${h}"></div>
+      <div class="field"><label for="pg-bf">% gordura (opcional)</label><input class="input" id="pg-bf" inputmode="decimal" value="${dec(bf)}"></div>
+      <div class="field"><label for="pg-train">Treinos por semana</label><input class="input" id="pg-train" inputmode="numeric" value="${g.train ?? 5}"></div>
+      <div class="field"><label for="pg-act">Dia a dia, fora do treino</label>${sel('pg-act', [['1.2', 'Sentado a maior parte'], ['1.3', 'Em pé às vezes, anda um pouco'], ['1.45', 'Muito em pé ou andando']], g.act || '1.3')}</div>
+      <div class="field"><label for="pg-goal">Objetivo</label>${sel('pg-goal', [['-0.2', 'Perder gordura'], ['-0.1', 'Perder devagar'], ['0', 'Manter'], ['0.1', 'Ganhar massa']], g.goal ?? '-0.2')}</div>
+      <div class="field"><label for="pg-ppk">Proteína (g por kg)</label><input class="input" id="pg-ppk" inputmode="decimal" value="${dec(g.ppk || 2)}"></div>
+      <div class="field"><label for="pg-from">Vale a partir de</label><input class="input" type="date" id="pg-from" value="${todayISO()}"></div>
+    </div>
+    <div class="small muted" style="margin-top:8px">Usa as ${S.settings.meals.length} refeições do plano e cria uma versão nova, sem apagar as outras. É uma estimativa: com 2 a 3 semanas de peso e registro dá para acertar.</div>
+    <div class="row" style="margin-top:14px"><div class="spacer"></div><button class="btn primary" data-action="plan-gen-ok">Gerar</button></div>`);
+}
+const GEN = {
+  protMain: ['Peito de frango grelhado', 'Filé de tilápia cozido', 'Patinho grelhado', 'Patinho moído refogado', 'Atum em conserva (água)'],
+  carbMain: ['Arroz branco cozido', 'Arroz integral cozido', 'Batata doce cozida', 'Mandioca cozida', 'Macarrão cozido', 'Cuscuz de milho cozido'],
+  bean: ['Feijão carioca cozido', 'Lentilha cozida'],
+  leaf: ['Salada de folhas'],
+  veg: ['Brócolis cozido', 'Abobrinha cozida', 'Cenoura cozida', 'Tomate'],
+  protBf: ['Ovo mexido', 'Ovo inteiro cozido', 'Ovo frito'],
+  carbBf: ['Aveia em flocos', 'Pão de forma integral', 'Goma de tapioca', 'Pão francês'],
+  fruit: ['Banana prata', 'Maçã', 'Mamão formosa', 'Pera'],
+  yog: ['Iogurte natural integral'],
+  whey: ['Whey protein concentrado', 'Queijo cottage'],
+  oil: ['Azeite de oliva'],
+  nut: ['Castanha de caju', 'Mix de castanhas', 'Amendoim cru', 'Pasta de amendoim integral'],
+};
+function planGenerate() {
+  const num = id => parseFloat(($('#' + id).value || '').replace(',', '.'));
+  const g = {sex: $('#pg-sex').value, age: num('pg-age'), w: num('pg-w'), h: num('pg-h'), bf: num('pg-bf'), train: num('pg-train') || 0, act: $('#pg-act').value, goal: $('#pg-goal').value, ppk: num('pg-ppk') || 2};
+  const from = $('#pg-from').value || todayISO();
+  if (!(g.w > 25) || !(g.h > 100) || (!(g.bf > 2) && !(g.age > 10))) { toast('Preencha peso, altura e idade (ou % de gordura)'); return; }
+  S.settings.gen = {...g, bf: g.bf > 2 ? g.bf : null};
+  // gasto: Katch-McArdle com % de gordura, senão Mifflin-St Jeor; fator do dia a dia + treino
+  const bmr = g.bf > 2 ? 370 + 21.6 * g.w * (1 - g.bf / 100) : 10 * g.w + 6.25 * g.h - 5 * g.age + (g.sex === 'm' ? 5 : -161);
+  const tdee = bmr * (+g.act + 0.03 * Math.min(g.train, 7));
+  const k = Math.round(tdee * (1 + +g.goal) / 10) * 10;
+  const P = Math.round(g.ppk * g.w), G = Math.round(Math.max(0.7 * g.w, k * 0.25 / 9)), C = Math.max(0, Math.round((k - P * 4 - G * 9) / 4));
+  // tipo de cada refeição: a primeira é café; as mais perto de 12h30 e 19h30 são almoço e jantar; o resto é lanche
+  const meals = S.settings.meals, kind = {};
+  meals.forEach((m, i) => kind[m.id] = i === 0 ? 'bf' : 'snack');
+  const near = (h, used) => { let b = null, bd = 1e9; meals.forEach((m, i) => { if (!i || used.includes(m.id)) return; const t = mealTime(m), d = t == null ? (/almo/i.test(m.name) && h < 900 ? 0 : /jant/i.test(m.name) && h > 900 ? 0 : 500 + i) : Math.abs(t - h); if (d < bd) { bd = d; b = m.id; } }); return b; };
+  const mains = []; for (const h of [750, 1170]) { const id = near(h, mains); if (id && meals.length > 2) mains.push(id); }
+  mains.forEach(id => kind[id] = 'main');
+  const wt = {bf: 1, main: 1.4, snack: 0.7}, wsum = meals.reduce((t, m) => t + wt[kind[m.id]], 0);
+  const F = n => food('b:' + slug(n)) || allFoods().find(f => f.n === n);
+  const rq = q => q >= 20 ? Math.round(q / 5) * 5 : Math.round(q);
+  const out = {};
+  for (const m of meals) {
+    const share = wt[kind[m.id]] / wsum, tg = {p: P * share, c: C * share, g: G * share};
+    // itens fixos (folhas, legumes, feijão, iogurte, fruta) e variáveis (proteína, carbo, gordura).
+    // As variáveis são acertadas juntas, uma de cada vez, até os três macros baterem (cada uma resolve o seu macro).
+    const items = [];
+    const fix = (list, q, key) => { if (F(list[0]) && q > 0) items.push({list, q, key, fixed: true}); };
+    const vary = (list, key, min, max) => { if (F(list[0])) items.push({list, q: 0, key, min, max}); };
+    const kd = kind[m.id];
+    if (kd === 'main') { fix(GEN.leaf, 50, 'k'); fix(GEN.veg, 100, 'k'); fix(GEN.bean, 80, 'c'); vary(GEN.protMain, 'p', 40, 250); vary(GEN.carbMain, 'c', 30, 350); vary(GEN.oil, 'g', 2, 15); }
+    else if (kd === 'bf') { fix(GEN.fruit, 80, 'c'); vary(GEN.protBf, 'p', 50, 100); vary(GEN.whey, 'p', 10, 40); vary(GEN.carbBf, 'c', 15, 100); vary(GEN.nut, 'g', 8, 30); }
+    else { fix(GEN.yog, 170, 'p'); fix(GEN.fruit, 80, 'c'); vary(GEN.whey, 'p', 10, 40); vary(GEN.carbBf, 'c', 15, 60); vary(GEN.nut, 'g', 8, 30); }
+    const sum = mm => items.reduce((t, x) => t + F(x.list[0])[mm] * x.q / 100, 0);
+    for (let it = 0; it < 40; it++) for (const x of items) {
+      if (x.fixed) continue;
+      const f0 = F(x.list[0]), rest = tg[x.key] - (sum(x.key) - f0[x.key] * x.q / 100);
+      const q = rest / f0[x.key] * 100; x.q = q < x.min * 0.6 ? 0 : Math.min(x.max, Math.max(x.min, q));
+    }
+    for (const x of items) x.q = rq(x.q);
+    for (let i = items.length - 1; i >= 0; i--) if (!(items[i].q > 0)) items.splice(i, 1);
+    // substituições: mesma quantidade do macro principal do item (kcal para folhas e legumes)
+    out[m.id] = items.map((x, i) => {
+      const f0 = F(x.list[0]), key = x.key, v0 = f0[key] * x.q;
+      return {id: `${m.id}-g${i}`, opts: x.list.map(n => F(n)).filter(Boolean).map((f, j) => ({f: f.id, q: j ? rq(v0 / (f[key] || 1)) : x.q})).filter(o => o.q > 0)};
+    });
+  }
+  const v = {id: 'p' + uid(), from, name: 'Gerado em ' + shortDate(todayISO()), u: now(), meals: out, gen: {k, p: P, c: C, g: G, tdee: Math.round(tdee)}};
+  (S.planVers ||= []).push(v); S.plan.u = now(); S.settings.u = now(); rotatePlans(); cur.planV = v.id; save(); closeSheet(); render();
+  toast(`Plano gerado: ${fmt0(k)} kcal (gasto estimado ${fmt0(tdee)})`);
+}
 function renderPlan() {
-  let html = `<section class="card"><h2>Plano alimentar</h2>
-    <div class="small muted">Cadastre aqui o que o nutricionista passou. Em cada item, a primeira opção é a prescrita e as outras são as substituições.
-    No dia, os itens do plano já aparecem em cada refeição: marque o círculo quando comer, ou toque no nome para escolher uma substituição e ver se os macros batem.</div></section>`;
-  for (const m of S.settings.meals) {
-    const items = S.plan.meals[m.id] || [];
+  const P = editPlan(), vers = allPlans(), t0 = todayISO();
+  const tot0 = S.settings.meals.reduce((t, m) => addM(t, (P.meals[m.id] || []).reduce((a, it) => { const f = food(it.opts[0]?.f); return f ? addM(a, macrosOf(f, it.opts[0].q)) : a; }, ZERO)), ZERO);
+  const vlabel = v => `${v.from ? (v.from > t0 ? 'a partir de ' : 'desde ') + shortDate(v.from) : 'desde o início'}${v.name ? ' · ' + esc(v.name) : ''}`;
+  let html = `<section class="card"><h2>Plano alimentar <span class="sub">${P === S.plan ? 'valendo hoje' : (P.from || '') > t0 ? 'futuro' : 'antigo'}</span></h2>
+    ${vers.length > 1 ? `<div class="chips" style="margin-bottom:10px">${vers.map(v => `<button class="chip ${v === P ? 'on' : ''}" data-action="plan-ver" data-id="${v.id}">${vlabel(v)}${v === S.plan ? ' ✓' : ''}</button>`).join('')}</div>` : ''}
+    <div class="grid2">
+      <div class="field"><label for="pv-from">Vale a partir de</label><input class="input" type="date" id="pv-from" value="${P.from || ''}"></div>
+      <div class="field"><label for="pv-name">Nome</label><input class="input" id="pv-name" value="${esc(P.name || '')}" placeholder="ex.: Nutri dezembro"></div>
+    </div>
+    ${tot0.k ? `<div class="small" style="margin-top:8px"><b>${fmt0(tot0.k)} kcal</b> · P ${fmt0(tot0.p)} · C ${fmt0(tot0.c)} · G ${fmt0(tot0.g)} g por dia${P.gen ? ` <span class="muted">(meta calculada: ${fmt0(P.gen.k)} kcal · P ${fmt0(P.gen.p)} · C ${fmt0(P.gen.c)} · G ${fmt0(P.gen.g)})</span>` : ''}</div>` : ''}
+    <div class="row wrap" style="margin-top:10px;gap:8px">
+      <button class="btn soft sm" data-action="plan-new">+ Nova versão</button>
+      <button class="btn soft sm" data-action="plan-gen">Gerar por perguntas</button>
+      ${vers.length > 1 ? `<button class="linkish small" data-action="plan-del-ver">Apagar esta versão</button>` : ''}
+    </div>
+    <div class="small muted" style="margin-top:8px">Cada dia é medido pelo plano que valia nele. A primeira opção de cada item é a prescrita, as outras são substituições. Toque no nome da refeição para mudar horário e nome, e nas gramas para editar.</div></section>`;
+  for (const [mi, m] of S.settings.meals.entries()) {
+    const items = P.meals[m.id] || [];
     let tot = ZERO;
     for (const it of items) { const f = food(it.opts[0]?.f); if (f) tot = addM(tot, macrosOf(f, it.opts[0].q)); }
-    html += `<section class="card"><div class="meal-head"><h2>${esc(m.name)}</h2>
+    html += `<section class="card"><div class="meal-head"><div class="row" style="flex:1;gap:4px"><input class="input plan-mname" data-meal-name="${mi}" value="${esc(m.name)}" aria-label="Nome da refeição"><button class="x-btn" data-action="del-meal" data-i="${mi}" aria-label="Remover refeição">×</button></div>
       ${items.length ? `<div class="meal-tot"><b>${fmt0(tot.k)} kcal</b><br>P ${fmt1(tot.p)} · C ${fmt1(tot.c)} · G ${fmt1(tot.g)}</div>` : ''}</div>`;
     for (const it of items) {
       const ref = it.opts[0] && food(it.opts[0].f) ? macrosOf(food(it.opts[0].f), it.opts[0].q) : null;
@@ -851,15 +977,15 @@ function renderPlan() {
         const f = food(o.f);
         if (!f) return `<div class="plan-opt ${i ? 'sub' : ''}"><span class="nm muted">(alimento apagado)</span><button class="x-btn" data-action="plan-del-opt" data-meal="${m.id}" data-item="${it.id}" data-oi="${i}">×</button></div>`;
         const om = macrosOf(f, o.q);
-        const rt = i && ref ? rateSwap(ref, om) : null;
         return `<div class="plan-opt ${i ? 'sub' : ''}">
-          <div class="nm"><b>${esc(f.n)}</b> · ${fmt0(o.q)} g<br><span class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}</span></div>
-          ${rt ? `<span class="rate ${rt.cls}" title="${esc(deltaText(ref, om))}">${rt.txt}</span>` : ''}
+          <div class="nm"><b>${esc(f.n)}</b><br><span class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}</span></div>
+          <input class="input plan-q" inputmode="decimal" data-plan-q="${m.id}|${it.id}|${i}" value="${dec(o.q)}" aria-label="Gramas"><span class="muted small">g</span>
           <button class="x-btn" data-action="plan-del-opt" data-meal="${m.id}" data-item="${it.id}" data-oi="${i}" aria-label="Remover">×</button></div>`;
       }).join('') + `<button class="linkish small" data-action="plan-add-sub" data-meal="${m.id}" data-item="${it.id}">+ substituição</button></div>`;
     }
     html += `<div class="meal-actions"><button class="btn soft sm" data-action="plan-add-item" data-meal="${m.id}">+ Item</button></div></section>`;
   }
+  html += `<button class="btn soft wide" data-action="add-meal" style="margin-bottom:16px">+ Refeição</button>` + cfgDiet();
   view.innerHTML = html;
 }
 
@@ -994,7 +1120,7 @@ function trainingCalendar(weeks = 8) {
 /* ---------- relatórios ---------- */
 const mealTime = m => { const x = m.name.match(/(\d{1,2}):(\d{2})/); return x ? +x[1] * 60 + +x[2] : null; };
 const freeCount = (from, to) => Object.keys(S.days).filter(d => d >= from && d <= to).reduce((s, d) => s + Object.keys(S.days[d].free || {}).length, 0);
-const planDayTotal = () => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id)), ZERO);
+const planDayTotal = date => S.settings.meals.reduce((t, m) => addM(t, planMealTotal(m.id, date)), ZERO);
 // Equilibrar entre dias (opcional): o que passou ou faltou num dia vai inteiro para o dia seguinte
 // se couber no teto (20% da meta). Se não couber, divide igual em 2 dias; se ainda passar, em 3
 // (e aí cada dia fica no teto). Proteína é piso: só a falta é compensada. A refeição livre entra
@@ -1005,7 +1131,7 @@ function dayDev(d) {
   const x = S.days[d];
   if (!x || !dayHasFood(x)) return {p: 0, c: 0, g: 0};
   let eat = ZERO, plan = ZERO;
-  for (const m of S.settings.meals) { if (freePending(freeOf(x, m.id))) continue; eat = addM(eat, mealTotal(x, m.id)); plan = addM(plan, planMealTotal(m.id)); }
+  for (const m of S.settings.meals) { if (freePending(freeOf(x, m.id))) continue; eat = addM(eat, mealTotal(x, m.id)); plan = addM(plan, planMealTotal(m.id, d)); }
   const a = carryDelta(d);
   return {p: eat.p - plan.p - a.p, c: eat.c - plan.c - a.c, g: eat.g - plan.g - a.g};
 }
@@ -1016,7 +1142,7 @@ function carryDelta(date) {
   if (!S.settings.carry || !from || date <= from) return Z;
   if (carryMemo[date]) return carryMemo[date];
   carryMemo[date] = Z; // evita recursão infinita
-  const plan = planDayTotal(), out = {p: 0, c: 0, g: 0};
+  const plan = planDayTotal(date), out = {p: 0, c: 0, g: 0};
   for (let i = 1; i <= CARRY_DAYS; i++) {
     const d = addDays(date, -i); if (d < from) break;
     const v = dayDev(d);
@@ -1031,7 +1157,7 @@ function carryDelta(date) {
   return (carryMemo[date] = out);
 }
 // meta do dia = plano + ajuste dos dias anteriores
-const dayGoal = date => { const p = planDayTotal(), a = carryDelta(date); return {k: p.k + a.k, p: p.p + a.p, c: p.c + a.c, g: p.g + a.g}; };
+const dayGoal = date => { const p = planDayTotal(date), a = carryDelta(date); return {k: p.k + a.k, p: p.p + a.p, c: p.c + a.c, g: p.g + a.g}; };
 const carryTxt = a => ['p', 'c', 'g'].filter(m => a[m]).map(m => `${({p: 'proteína', c: 'carbo', g: 'gordura'})[m]} ${a[m] > 0 ? '+' : '−'}${Math.abs(a[m])} g`).join(' · ');
 const lastSelfWeigh = (f) => Object.keys(S.days).filter(d => (f ? S.days[d][f] != null : myScales().some(sc => S.days[d][sc.f] != null)) && d <= todayISO()).sort().pop() || null;
 
@@ -1363,11 +1489,11 @@ function splitQ(x, n) {
 
 /* ---------- semana da dieta: plano x comido ---------- */
 function dietWeekHtml(t, sel = t) {
-  const plan = planDayTotal();
   const cells = [], stats = {on: 0, n: 0, k: 0, p: 0, c: 0, g: 0};
   for (let i = 6; i >= 0; i--) {
     const d = addDays(t, -i), x = S.days[d];
     const has = x && dayHasFood(x), tot = has ? dayTotal(x) : null, free = x && Object.keys(x.free || {}).length;
+    const plan = planDayTotal(d);
     let cls = '', mark = '';
     // hoje ainda não acabou: aparece o total, mas fica fora da média e sem selo
     if (has && plan.k && d !== todayISO()) {
@@ -1720,6 +1846,42 @@ function evoSeries(start, fn, how = 'avg') {
   }
   return {pts, weekly: true};
 }
+
+// "Tudo": um quadro por assunto com o número principal e a tendência; tocar abre o detalhe com gráfico e histórico
+function sparkSvg(pts) {
+  if (pts.length < 2) return '';
+  const W = 120, H = 32, ys = pts.map(p => p.y), lo = Math.min(...ys), hi = Math.max(...ys), sp = hi - lo || 1;
+  const xy = pts.map((p, i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - 3 - (p.y - lo) / sp * (H - 6)).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function evoTiles(start) {
+  const t = todayISO(), food = d => d && dayHasFood(d);
+  const fmtD = (v, u, f = fmt1) => v == null || Math.abs(v) < 0.05 ? '' : `${v > 0 ? '+' : '−'}${f(Math.abs(v))}${u} no período`;
+  const tiles = [];
+  const tile = (k, title, big, sub, pts) => tiles.push(`<button class="evo-tile" data-action="evo" data-k="${k}"><span class="et-t">${title}</span><b class="et-v">${big}</b><span class="et-s">${sub || '&nbsp;'}</span>${sparkSvg(pts || [])}</button>`);
+  // peso: a balança com mais pesagens no período
+  const sc = scales().map(x => ({x, pts: seriesOf(x.f, start)})).sort((a, b) => b.pts.length - a.pts.length)[0];
+  if (sc && sc.pts.length) { const p = sc.pts; tile('peso', 'Peso', fmt1(p[p.length - 1].y) + ' kg', fmtD(p[p.length - 1].y - p[0].y, ' kg') || esc(sc.x.n), p); } else tile('peso', 'Peso', '—', 'sem pesagens');
+  const bf = [seriesOf('bfS', start), seriesOf('bfN', start)].sort((a, b) => b.length - a.length)[0];
+  if (bf.length) tile('gordura', '% gordura', fmt1(bf[bf.length - 1].y) + '%', fmtD(bf[bf.length - 1].y - bf[0].y, ' pt'), bf); else tile('gordura', '% gordura', '—', 'sem medidas');
+  const ks = evoSeries(start, (d, ds) => ds !== t && food(d) ? dayTotal(d).k : null), kv = ks.pts.map(p => p.y);
+  const kAvg = kv.length ? kv.reduce((a, b) => a + b, 0) / kv.length : null, plan = planDayTotal(t).k;
+  tile('kcal', 'Calorias', kAvg != null ? fmt0(kAvg) : '—', kAvg != null ? `média/dia${plan ? ` · plano ${fmt0(plan)}` : ''}` : 'sem dieta', ks.pts);
+  const days = Object.keys(S.days).filter(d => d >= start && d < t && food(S.days[d]));
+  const mAvg = m => days.length ? fmt0(days.reduce((a, d) => a + dayTotal(S.days[d])[m], 0) / days.length) : '—';
+  tile('macros', 'Macros', days.length ? `P ${mAvg('p')}` : '—', days.length ? `C ${mAvg('c')} · G ${mAvg('g')} g/dia` : 'sem dieta', evoSeries(start, (d, ds) => ds !== t && food(d) ? dayTotal(d).p : null).pts);
+  const ca = evoSeries(start, (d, ds) => d ? cardioOf(ds) : null, 'sumw'), cv = ca.pts.map(p => p.y);
+  tile('aerobico', 'Aeróbico', cv.length ? fmt0(cv.reduce((a, b) => a + b, 0) / cv.length) + ' min' : '—', `por semana · meta ${(S.settings.cardioMin || 30) * (S.settings.cardioDays || 5)}`, ca.pts);
+  const gy = evoSeries(start, d => d && d.gym === true ? 1 : d && d.gym === false ? 0 : null, 'sumw'), gv = gy.pts.map(p => p.y);
+  tile('musc', 'Musculação', gv.length ? fmt1(gv.reduce((a, b) => a + b, 0) / gv.length) : '—', 'treinos por semana', gy.pts);
+  const wa = evoSeries(start, d => d && d.water ? d.water / 1000 : null), wv = wa.pts.map(p => p.y);
+  tile('agua', 'Água', wv.length ? fmt1(wv.reduce((a, b) => a + b, 0) / wv.length) + ' L' : '—', `por dia · meta ${fmt1((S.settings.water || 3000) / 1000)} L`, wa.pts);
+  const nf = freeCount(start, t);
+  tile('livre', 'Refeições livres', String(nf), `no período · limite ${S.settings.freeMax || 2}/semana`);
+  const as = [...(S.assess || [])].filter(a => a.data >= start && a.v.cCintura != null).sort((a, b) => a.data.localeCompare(b.data));
+  tile('medidas', 'Medidas', as.length ? fmt1(as[as.length - 1].v.cCintura) + ' cm' : '—', as.length ? 'cintura · ' + shortDate(as[as.length - 1].data) : 'sem avaliações', as.map(a => ({x: a.data, y: a.v.cCintura})));
+  return `<div class="evo-tiles">${tiles.join('')}</div><div class="small muted" style="margin:-4px 4px 12px">Toque num quadro para ver o gráfico e o histórico.</div>`;
+}
 function renderEvo() {
   const start = rangeStart();
   const sel = evoSel, all = sel === 'tudo', want = k => all || sel === k;
@@ -1730,7 +1892,7 @@ function renderEvo() {
   const per = s => s.weekly ? 'média por semana' : 'por dia';
   let html = `<div class="home-head"><div class="eyebrow">Evolução</div><h1>Como estou indo</h1></div>
     <div class="evo-chips">${chips}</div><div class="range">${rangeBtns}</div>`;
-  if (all) html += `<section class="card"><h2>Calorias por dia <span class="sub">últimos 7 dias</span></h2>${kcalBars(7)}</section>${monthCard()}`;
+  if (all) { view.innerHTML = html + evoTiles(start) + `<details class="card cfg" data-cfg="mes" ${cfgOpen.has('mes') ? 'open' : ''}><summary>Resumo do mês</summary>${monthCard().replace(/^<section class="card">|<\/section>$/g, '')}</details>`; bindCharts(); return; }
   if (want('peso')) html += card('Peso', 'kg', weightChart('e-w', start, 'Sem pesagens no período.'));
   if (want('gordura')) html += card('Gordura corporal', '%', lineChart('e-bf', [{name: 'Nutricionista', color: 'var(--series-1)', pts: seriesOf('bfN', start)}, {name: 'Minha medição', color: 'var(--series-2)', pts: seriesOf('bfS', start)}], {unit: '%', label: 'Percentual de gordura', empty: 'Sem medidas no período.', minPad: 0.3}));
   if (want('kcal')) {
@@ -1896,44 +2058,49 @@ function renderFoods() {
 }
 
 /* ---------- aba Ajustes ---------- */
-function renderSettings() {
-  const st = S.settings;
-  view.innerHTML = `<div class="home-head"><div class="eyebrow">Ajustes</div><h1>Configurações</h1></div>
-  <div class="section-title">Alimentação</div>
-  <section class="card"><h2>Metas</h2><div class="grid2">
+// configurações de cada assunto, no fim da própria aba (fechadas até tocar)
+const cfgOpen = new Set();
+const cfgBox = (id, inner) => `<details class="card cfg" data-cfg="${id}" ${cfgOpen.has(id) ? 'open' : ''}><summary>Configurações</summary>${inner}</details>`;
+document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset && d.dataset.cfg) d.open ? cfgOpen.add(d.dataset.cfg) : cfgOpen.delete(d.dataset.cfg); }, true);
+function cfgDiet() { const st = S.settings; return cfgBox('diet', `
+  <div class="cfg-sec"><h3>Metas</h3><div class="grid2">
     <div class="field"><label for="s-water">Água por dia (ml)</label><input class="input" id="s-water" inputmode="numeric" value="${st.water || 3000}"></div>
     <div class="field"><label for="s-free">Refeições livres por semana</label><input class="input" id="s-free" inputmode="numeric" value="${st.freeMax || 2}"></div></div>
-    <div class="small muted" style="margin-top:6px">Calorias e macros seguem o plano da aba Dieta › Plano.</div>
+    <div class="small muted" style="margin-top:6px">Calorias e macros seguem o plano acima.</div>
     <label class="row" style="margin-top:12px;gap:10px;align-items:flex-start"><input type="checkbox" id="s-carry" ${st.carry ? 'checked' : ''} style="margin-top:3px">
-      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de carbo e gordura num dia é compensado no dia seguinte, até 20% da meta. Se passar disso, divide em 2 dias; se ainda passar, em 3. Proteína é piso: se passar, a meta de proteína não cai, e as kcal a mais saem do carbo e da gordura. A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></section>
-  <section class="card"><h2>Refeições</h2>
-    ${st.meals.map((m, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-meal-name="${i}" value="${esc(m.name)}"><button class="x-btn" data-action="del-meal" data-i="${i}" aria-label="Remover refeição">×</button></div>`).join('')}
-    <button class="linkish" data-action="add-meal">+ Refeição</button></section>
-  <section class="card"><h2>Suplementos</h2>
+      <span><b>Equilibrar entre dias</b><br><span class="small muted">O que passou ou faltou de carbo e gordura num dia é compensado no dia seguinte, até 20% da meta. Se passar disso, divide em 2 dias; se ainda passar, em 3. Proteína é piso: se passar, a meta de proteína não cai, e as kcal a mais saem do carbo e da gordura. A refeição livre entra na conta quando os macros dela estiverem preenchidos.</span></span></label></div>
+  <div class="cfg-sec"><h3>Suplementos</h3>
     <div class="small muted" style="margin-bottom:8px">Aparecem como tarefas do dia na tela Hoje.</div>
     ${supps().map((sp, i) => `<div class="row" style="margin-bottom:6px"><input class="input" data-supp="${i}" value="${esc(sp)}"><button class="x-btn" data-action="del-supp" data-i="${i}" aria-label="Remover">×</button></div>`).join('')}
-    <button class="linkish" data-action="add-supp">+ Suplemento</button></section>
-  <div class="section-title">Corpo</div>
-  <section class="card"><h2>Balanças</h2>
+    <button class="linkish" data-action="add-supp">+ Suplemento</button></div>
+`); }
+function cfgBody() { const st = S.settings; return cfgBox('body', `
+  <div class="cfg-sec"><h3>Balanças</h3>
     <div class="small muted" style="margin-bottom:8px">O peso de cada balança fica separado, porque cada uma tem seu erro.</div>
     ${scales().map(sc => `<div class="row" style="margin-bottom:6px"><i class="dot" style="background:${scaleColor(sc)}"></i><input class="input" data-scale-name="${sc.id}" value="${esc(sc.n)}">${sc.id === 'nutri' || sc.id === 'eu' ? '<span style="width:32px"></span>' : `<button class="x-btn" data-action="del-scale" data-id="${sc.id}" aria-label="Remover balança">×</button>`}</div>`).join('')}
-    ${scales().length < MAX_SCALES ? '<button class="linkish" data-action="add-scale">+ Balança</button>' : ''}</section>
-  <div class="section-title">Treino</div>
-  <section class="card"><h2>Aeróbico</h2><div class="grid2">
+    ${scales().length < MAX_SCALES ? '<button class="linkish" data-action="add-scale">+ Balança</button>' : ''}</div>
+`); }
+function cfgTrain() { const st = S.settings; return cfgBox('train', `
+  <div class="cfg-sec"><h3>Aeróbico</h3><div class="grid2">
     <div class="field"><label for="s-cmin">Minutos por dia</label><input class="input" id="s-cmin" inputmode="numeric" value="${st.cardioMin || 30}"></div>
-    <div class="field"><label for="s-cdays">Dias por semana</label><input class="input" id="s-cdays" inputmode="numeric" value="${st.cardioDays || 5}"></div></div></section>
-  <section class="card"><h2>Divisão de treino</h2>
+    <div class="field"><label for="s-cdays">Dias por semana</label><input class="input" id="s-cdays" inputmode="numeric" value="${st.cardioDays || 5}"></div></div></div>
+  <div class="cfg-sec"><h3>Divisão de treino</h3>
     <div class="small muted" style="margin-bottom:8px">Aparece como “Previsto” no dia. Deixe vazio nos dias de descanso.</div>
     <div class="grid2">${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="field"><label>${WEEKDAYS[d]}</label><input class="input" data-split="${d}" value="${esc(st.split[d] || '')}" placeholder="descanso"></div>`).join('')}</div>
     <div class="grid2" style="margin-top:10px"><div class="field"><label for="s-start">Vale a partir de</label><input class="input" type="date" id="s-start" value="${st.splitStart || ''}"></div></div>
     <div class="field" style="margin-top:10px"><label for="s-del">Início das semanas de deload (datas separadas por vírgula)</label><textarea class="input" id="s-del" rows="2">${esc((st.deloads || []).map(shortDateFull).join(', '))}</textarea></div>
-  </section>
+  </div>
+`); }
+function renderSettings() {
+  const st = S.settings;
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Ajustes</div><h1>Configurações</h1></div>
+  <div class="small muted" style="margin:0 4px 12px">As configurações de cada assunto ficam no fim da própria aba: Dieta › Plano, Treino e Medidas.</div>
   <div class="section-title">Dados</div>
   <section class="card"><h2>Backup</h2>
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 58 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 60 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -1971,7 +2138,7 @@ function importData(text) {
   for (const [id, f] of Object.entries(inc.foods || {})) {
     if (!S.foods[id] || (f.u_ || 0) > (S.foods[id].u_ || 0)) S.foods[id] = f;
   }
-  if (inc.plan && (inc.plan.u || 0) > (S.plan.u || 0)) S.plan = inc.plan;
+  if (inc.plan && (inc.plan.u || 0) > (S.plan.u || 0)) { S.plan = inc.plan; S.planVers = inc.planVers || []; S.plan.id = S.plan.id || 'p0'; rotatePlans(); }
   for (const x of inc.assess || []) if (!(S.assess ||= []).some(y => y.data === x.data)) S.assess.push(x);
   if (inc.settings && (inc.settings.u || 0) >= (S.settings.u || 0)) S.settings = Object.assign(defaultState().settings, inc.settings);
   if (inc.planNorm) S.planNorm = 1;
@@ -2289,10 +2456,29 @@ document.addEventListener('click', ev => {
     }
     case 'del-cardio': editDay(date, d => { d.cardio = d.cardio.filter(c => c.id !== el.dataset.id); }); render(); break;
 
+    case 'plan-ver': cur.planV = el.dataset.id; render(); break;
+    case 'plan-new': planNewSheet(); break;
+    case 'plan-new-ok': {
+      const from = $('#pn-from').value, name = $('#pn-name').value.trim(), copy = $('#pn-copy').checked;
+      if (!from) { toast('Escolha a data de início'); break; }
+      const v = {id: 'p' + uid(), from, name, u: now(), meals: copy ? JSON.parse(JSON.stringify(editPlan().meals)) : {}};
+      (S.planVers ||= []).push(v); S.plan.u = now(); rotatePlans(); cur.planV = v.id; save(); closeSheet(); render();
+      toast(from > todayISO() ? `Começa a valer em ${shortDate(from)}` : 'Versão criada'); break;
+    }
+    case 'plan-del-ver': {
+      const P = editPlan(), all = allPlans(); if (all.length < 2) break;
+      const snap = JSON.stringify({plan: S.plan, vers: S.planVers || []});
+      if (P === S.plan) { const rest = all.filter(v => v !== P); S.plan = rest.filter(v => (v.from || '') <= todayISO()).pop() || rest[0]; S.planVers = rest.filter(v => v !== S.plan); }
+      else S.planVers = (S.planVers || []).filter(v => v !== P);
+      S.plan.u = now(); cur.planV = null; save(); render();
+      toast('Versão apagada', () => { const x = JSON.parse(snap); S.plan = x.plan; S.planVers = x.vers; save(); render(); }); break;
+    }
+    case 'plan-gen': planGenSheet(); break;
+    case 'plan-gen-ok': planGenerate(); break;
     case 'plan-add-item': {
       const mealId = el.dataset.meal;
       pickFood('Item do plano (opção prescrita)', (fid, q) => {
-        (S.plan.meals[mealId] ||= []).push({id: uid(), opts: [{f: fid, q}]});
+        (editPlan().meals[mealId] ||= []).push({id: uid(), opts: [{f: fid, q}]});
         S.plan.u = now(); save(); closeSheet(); render();
       });
       sheetCtx.confirmLabel = 'Adicionar ao plano';
@@ -2309,7 +2495,7 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'plan-del-opt': {
-      const arr = S.plan.meals[el.dataset.meal];
+      const arr = editPlan().meals[el.dataset.meal];
       const it = arr.find(i => i.id === el.dataset.item);
       it.opts.splice(+el.dataset.oi, 1);
       if (!it.opts.length) arr.splice(arr.indexOf(it), 1);
@@ -2356,6 +2542,15 @@ document.addEventListener('change', ev => {
   if (t.id === 's-carry') { S.settings.carry = t.checked; if (t.checked) S.settings.carryFrom = addDays(todayISO(), -1); S.settings.u = now(); carryMemo = {}; save(); toast(t.checked ? 'Ligado: vale a partir do saldo de ontem' : 'Desligado'); return; }
   if (t.id === 's-water' || t.id === 's-free') { const v = num(t.value); if (v) { S.settings[t.id === 's-water' ? 'water' : 'freeMax'] = r0(v); S.settings.u = now(); save(); toast('Salvo'); } return; }
   if (t.id === 's-ppk') { const v = num(t.value); if (v) { S.settings.ppk = v; S.settings.u = now(); save(); toast('Meta atualizada'); } return; }
+  if (t.id === 'pv-from' || t.id === 'pv-name') {
+    const P = editPlan(); if (t.id === 'pv-from') P.from = t.value || ''; else P.name = t.value.trim();
+    S.plan.u = now(); rotatePlans(); cur.planV = P.id; save(); render(); return;
+  }
+  if (t.dataset.planQ != null) {
+    const [mid, iid, oi] = t.dataset.planQ.split('|'), it = (editPlan().meals[mid] || []).find(x => x.id === iid), q = parseFloat(t.value.replace(',', '.'));
+    if (it && it.opts[+oi] && q > 0) { it.opts[+oi].q = q; S.plan.u = now(); save(); render(); }
+    return;
+  }
   if (t.dataset.mealName != null) { S.settings.meals[+t.dataset.mealName].name = t.value.trim() || 'Refeição'; S.settings.u = now(); save(); return; }
   if (t.dataset.split != null) { S.settings.split[t.dataset.split] = t.value.trim(); S.settings.u = now(); save(); return; }
   if (t.id === 's-start') { S.settings.splitStart = t.value; S.settings.u = now(); save(); return; }
@@ -2388,5 +2583,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && hadSW) { reloaded = true; location.reload(); } });
 }
 
+S.plan.id = S.plan.id || 'p0';
+rotatePlans();
 render();
 })();
