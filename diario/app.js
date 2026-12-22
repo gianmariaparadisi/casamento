@@ -437,8 +437,7 @@ function mealCardHtml(date, m, forceOpen) {
       return html;
     }
     const cs = compState(date);
-    const nextNow = date === todayISO() ? S.settings.meals.find(x => mealTime(x) != null && nowMinutes() <= mealTime(x) + 60) : null;
-    if (cs ? cs.remaining.some(x => x.id === m.id) : nextNow && nextNow.id === m.id) html += compHtml(date, m.id);
+    if (date === todayISO() && mealTime(m) != null && nowMinutes() <= mealTime(m) + 60) html += compHtml(date, m.id);
     if (pt.k && items.length) html += `<div class="mc-macros">P ${fmt0(mt.p)}/${fmt0(pt.p)} · C ${fmt0(mt.c)}/${fmt0(pt.c)} · G ${fmt0(mt.g)}/${fmt0(pt.g)} g</div>`;
     const rows = [];
     const skipList = planItems.filter(it => skipped(day, m.id, it));
@@ -524,7 +523,7 @@ function renderDay() {
     </div>`}
   </section>`;
 
-  if (showD) for (const m of S.settings.meals) html += mealCardHtml(date, m);
+  if (showD) { html += dayCompNotice(date); for (const m of S.settings.meals) html += mealCardHtml(date, m); }
 
   // Corpo
   if (showC) html += `<section class="card">
@@ -618,7 +617,7 @@ function mealGap(date, mid) {
   const mt = mealTotal(getDay(date), mid);
   const gap = {k: pt.k - mt.k, p: pt.p - mt.p, c: pt.c - mt.c, g: pt.g - mt.g};
   const cs = compState(date);
-  if (cs && cs.next.id === mid) { const e = extPart(cs, mid); for (const k of ['k', 'p', 'c', 'g']) gap[k] += e[k]; }
+  if (cs && cs.remaining.some(x => x.id === mid)) { const e = extPart(cs, mid); for (const k of ['k', 'p', 'c', 'g']) gap[k] += e[k]; }
   for (const k of ['k', 'p', 'c', 'g']) gap[k] = Math.max(0, gap[k]);
   const e = {p: gap.p * 4, c: gap.c * 4, g: gap.g * 9};
   gap.main = Object.keys(e).sort((a, b) => e[b] - e[a])[0];
@@ -1073,18 +1072,22 @@ const round5 = q => Math.max(5, Math.round(q / 5) * 5);
 const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 // só para hoje: o que faltou das refeições que já passaram (horário + 1 h), descontando extras da refeição atual
 const pastMealsNow = () => S.settings.meals.filter(m => mealTime(m) != null && nowMinutes() > mealTime(m) + 60).length;
-const compSnoozed = day => day.noComp === true || (typeof day.noComp === 'number' && day.noComp >= pastMealsNow());
+// ainda tem item do plano em cinza (nem comido nem tirado) ou sugestão aceita por comer
+const mealOpen = (day, mid) => (S.plan.meals[mid] || []).some(it => it.opts[0] && food(it.opts[0].f) && !((day.meals || {})[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
+  || ((day.extra || {})[mid] || []).length > 0;
+// aviso discreto no topo quando todas as refeições abertas estão com "Agora não" e o dia não fecha
+function dayCompNotice(date) {
+  const cs = compState(date);
+  if (!cs || !cs.allOff) return '';
+  return `<div class="comp-off small muted">Do jeito que está, o dia não fecha: ${balTxt(cs.def)}. <button class="linkish small" data-action="comp-unskip">Reabrir sugestões</button></div>`;
+}
 function compState(date) {
   if (date !== todayISO()) return null;
   const day = getDay(date);
   const nm = nowMinutes();
   const meals = S.settings.meals.filter(m => mealTime(m) != null);
   const past = meals.filter(m => nm > mealTime(m) + 60);
-  // "não quero ajustar" vale só até passar a próxima refeição; depois o assistente volta
-  if (compSnoozed(day)) return null;
-  const next = meals.find(m => nm <= mealTime(m) + 60);
   const ca = carryDelta(date);
-  if (!next) return null;
   if (past.some(m => freePending(freeOf(day, m.id)))) return null;
   let plan = ZERO, ate = ZERO;
   for (const m of past) { plan = addM(plan, planMealTotal(m.id)); ate = addM(ate, mealTotal(day, m.id)); }
@@ -1109,10 +1112,16 @@ function compState(date) {
     // sugestões aceitas e ainda não comidas
     for (const x of ((day.extra || {})[m.id] || [])) { const f = food(x.f); if (f) sub(macrosOf(f, x.q)); }
   }
-  const remaining = meals.filter(x => !past.includes(x) && !freeOf(day, x.id));
+  // refeições abertas: horário ainda não passou, não é livre e ainda tem item cinza (ou sugestão) por comer.
+  // As fechadas e as com "Agora não" ficam como estão; o que mudou nelas vai para as outras.
+  const off = day.compOff || {};
+  const open = meals.filter(x => !past.includes(x) && !freeOf(day, x.id) && mealOpen(day, x.id));
+  const remaining = open.filter(x => !off[x.id]);
+  for (const m of meals) if (!past.includes(m) && !remaining.includes(m)) for (const k of ['k', 'p', 'c', 'g']) ext[k] += own[m.id][k];
   const def = {...ext}; for (const m of remaining) for (const k of ['k', 'p', 'c', 'g']) def[k] += own[m.id][k];
-  const cs = {def: protFloor(def), ext, own, next, remaining};
-  if (!remaining.length || remaining.every(m => shareOk(mealShare(cs, m.id)))) return null;
+  const cs = {def: protFloor(def), ext, own, next: remaining[0] || null, remaining, open};
+  if (!remaining.length) return open.length && !shareOk(cs.def) ? {...cs, allOff: true} : null;
+  if (remaining.every(m => shareOk(mealShare(cs, m.id)))) return null;
   return cs;
 }
 // Procura 1 ou 2 ajustes (adicionar alimento e/ou comer menos de um item do plano da próxima refeição)
@@ -1277,10 +1286,11 @@ const shareOk = d => ['p', 'c', 'g'].every(m => Math.abs(d[m]) < STOL[m]) && Mat
 function compHtml(date, mid) {
   const dd = S.days[date] || {};
   const cs = compState(date);
-  const isNext = cs ? cs.next.id === mid : true;
+  const isNext = cs && cs.next ? cs.next.id === mid : true;
   const lv = liveAdj(date), nAdj = lv.adj.length + lv.extra.length;
   const undoAdj = nAdj ? `<button class="linkish small" data-action="unadj-all">Desfazer ${nAdj === 1 ? 'a sugestão aceita' : `as ${nAdj} sugestões aceitas`} que ainda não comi</button>` : '';
-  if (compSnoozed(dd) && date === todayISO()) return isNext ? `<div class="comp-off small muted">Sugestões pausadas até a próxima refeição passar. <button class="linkish small" data-action="comp-unskip">Mostrar de novo</button> ${undoAdj}</div>` : '';
+  if (cs && cs.allOff) return '';
+  if (date === todayISO() && (dd.compOff || {})[mid] && mealOpen(dd, mid)) return `<div class="comp-off small muted">Sem sugestões nesta refeição. <button class="linkish small" data-action="comp-unskip" data-meal="${mid}">Mostrar de novo</button></div>`;
   if (!cs) return isNext && nAdj && date === todayISO() ? `<div class="comp-off small muted">Ajustes de hoje aplicados ✓ ${undoAdj}</div>` : '';
   if (!cs.remaining.some(m => m.id === mid)) return '';
   const day = getDay(date), m = S.settings.meals.find(x => x.id === mid);
@@ -1298,7 +1308,7 @@ function compHtml(date, mid) {
     ${open ? `<div class="small muted" style="margin-bottom:6px">É a parte desta refeição no saldo do dia (${balTxt(cs.def)}${carryDelta(date).k ? `, já com o ajuste dos dias anteriores: ${carryTxt(carryDelta(date))}` : ''}). Esta refeição resolve o que mudou nela mais a parte dela do que veio de fora.</div>
     ${opts.length ? opts.map((o, i) => `<button class="comp-o ${i >= 3 && !more ? 'hide' : ''}" data-action="comp-add" data-meal="${mid}" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>Depois disso fica: ${balTxt(o.left)} · ${signed(o.m.k)} kcal</small></button>`).join('') + (opts.length > 3 ? `<button class="linkish small" data-action="comp-more" data-meal="${mid}">${more ? 'Ver menos' : `Ver mais ${opts.length - 3} opções`}</button>` : '')
       : '<div class="small muted">Nenhum ajuste simples nesta refeição. Dá para seguir o plano.</div>'}
-    ${isNext ? `<button class="linkish small" data-action="comp-skip">Agora não</button> ${undoAdj}` : ''}` : ''}</div>`;
+    <button class="linkish small" data-action="comp-skip" data-meal="${mid}">Agora não</button> ${isNext ? undoAdj : ''}` : ''}</div>`;
 }
 let compCache = {}, undoComp = () => {}, compSplit = true, compMore = {}, compOpen = {};
 // saldo dos 3 macros com sinal de quem comeu (def>0 = faltou → negativo)
@@ -1485,7 +1495,7 @@ function renderHome() {
 
 
   <div class="section-title">Próxima refeição</div>
-  ${next ? mealCardHtml(t, next, true) : '<section class="card"><b>Todas as refeições de hoje registradas ✓</b></section>'}
+  ${dayCompNotice(t)}${next ? mealCardHtml(t, next, true) : '<section class="card"><b>Todas as refeições de hoje registradas ✓</b></section>'}
   <button class="btn soft wide" data-action="go" data-area="alim" data-sub="dia">Ver todas as refeições</button>
 
   ${pendingFreeCard()}`;
@@ -1816,7 +1826,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 48 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 49 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -1956,9 +1966,9 @@ document.addEventListener('click', ev => {
       S.settings.scales = scales().filter(x => x !== sc); S.settings.u = now(); save(); render(); break;
     }
     case 'comp-more': compMore[el.dataset.meal] = !compMore[el.dataset.meal]; render(); break;
-    case 'comp-toggle': { const mid = el.dataset.meal, cs = compState(date); compOpen[mid] = !(compOpen[mid] ?? (cs && cs.next.id === mid)); render(); break; }
+    case 'comp-toggle': { const mid = el.dataset.meal, cs = compState(date); compOpen[mid] = !(compOpen[mid] ?? (cs && cs.next && cs.next.id === mid)); render(); break; }
     case 'comp-split': compSplit = el.dataset.v === '1'; render(); break;
-    case 'comp-skip': editDay(date, d => { d.noComp = pastMealsNow(); }); render(); toast('Pausado até a próxima refeição', () => { editDay(date, d => { delete d.noComp; }); render(); }); break;
+    case 'comp-skip': { const mid = el.dataset.meal; editDay(date, d => { d.compOff = {...(d.compOff || {}), [mid]: 1}; delete d.noComp; }); render(); toast('Sem sugestões nesta refeição', () => { editDay(date, d => { delete (d.compOff || {})[mid]; }); render(); }); break; }
     case 'extra-eat': case 'extra-del': {
       const {meal, id} = el.dataset;
       editDay(date, d => {
@@ -1969,7 +1979,7 @@ document.addEventListener('click', ev => {
       });
       render(); break;
     }
-    case 'comp-unskip': editDay(date, d => { delete d.noComp; }); render(); break;
+    case 'comp-unskip': { const mid = el.dataset.meal; editDay(date, d => { if (mid) delete (d.compOff || {})[mid]; else d.compOff = {}; delete d.noComp; }); render(); break; }
     case 'unadj': {
       const id = el.dataset.item;
       editDay(date, d => { if (d.adj) delete d.adj[id]; if (d.adjO) delete d.adjO[id]; for (const arr of Object.values(d.meals)) { const i = arr.findIndex(e => e.pl === id && e.q === 0); if (i >= 0) arr.splice(i, 1); } });
