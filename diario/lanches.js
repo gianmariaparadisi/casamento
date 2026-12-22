@@ -59,6 +59,7 @@ window.SNACK_FOODS = [
   {fam:"Salgados e lanches", n:"Tapioca de queijo com presunto", u:150, un:"unidade", k:330, p:14, c:45, g:10},
   {fam:"Salgados e lanches", n:"Açaí com granola e banana", u:300, un:"tigela 300 ml", k:480, p:6, c:75, g:17},
   {fam:"Salgados e lanches", n:"Sorvete de massa", u:60, un:"bola", k:120, p:2, c:15, g:6},
+  {fam:"Doces", n:"Nutella (creme de avelã com cacau)", u:15, un:"colher de chá cheia", k:81, p:0.9, c:8.6, g:4.6},
   {fam:"Salgados e lanches", n:"Brigadeiro", u:20, un:"unidade", k:85, p:1, c:13, g:3.5},
 
   // Bebidas (kcal inclui o álcool, que não entra nos macros)
