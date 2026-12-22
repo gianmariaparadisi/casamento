@@ -128,11 +128,39 @@ function applyNutriPlan(force) {
       opts: [[n, q], ...subs].map(([sn, sq]) => ({f: fid(sn), q: sq})).filter(o => o.f),
     })).filter(it => it.opts.length);
   }
-  S.plan.u = now(); S.settings.u = now(); S.presetV = P.versao;
+  for (const its of Object.values(S.plan.meals)) for (const it of its) normPlanItem(it);
+  S.plan.u = now(); S.settings.u = now(); S.presetV = P.versao; S.planNorm = 1;
   save();
   return true;
 }
+// Acerta as gramas das substituições para equivalerem de verdade. Compara pelo macro principal do grupo
+// (proteína, carbo ou gordura; kcal se o grupo for misto), usa a mediana do grupo como referência e mexe
+// só em quem destoa mais de 15%, inclusive a opção prescrita se ela for a diferente.
+function normPlanItem(it) {
+  const os = it.opts.map(o => ({o, f: food(o.f)})).filter(x => x.f && x.o.q > 0);
+  if (os.length < 3) return;
+  const kc = x => ({p: x.f.p * 4, c: x.f.c * 4, g: x.f.g * 9});
+  const dom = x => { const e = kc(x); return Object.keys(e).sort((a, b) => e[b] - e[a])[0]; };
+  const cnt = {}; for (const x of os) cnt[dom(x)] = (cnt[dom(x)] || 0) + 1;
+  const m0 = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  const share = os.map(x => { const e = kc(x), t = e.p + e.c + e.g; return t ? e[m0] / t : 0; }).sort((a, b) => a - b)[os.length >> 1];
+  const key = share >= 0.6 ? m0 : 'k';
+  const val = x => x.f[key] * x.o.q / 100;
+  const vs = os.map(val).sort((a, b) => a - b), T = vs.length % 2 ? vs[vs.length >> 1] : (vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2;
+  const kT = os.map(x => x.f.k * x.o.q / 100).sort((a, b) => a - b)[os.length >> 1];
+  if (kT < 40) return; // folhas e legumes: diferença de kcal irrelevante
+  const pr = x => { const e = kc(x), t = e.p + e.c + e.g || 1; return [e.p / t, e.c / t, e.g / t]; };
+  const mp = [0, 1, 2].map(i => os.map(x => pr(x)[i]).sort((a, b) => a - b)[os.length >> 1]);
+  for (const x of os) {
+    const v = val(x); if (!v || Math.abs(v - T) / T <= (x.o === it.opts[0] ? 0.25 : 0.2)) continue;
+    // alimento de perfil diferente do grupo (ex.: sardinha no óleo entre carnes magras): não mexe
+    const px = pr(x); if (Math.abs(px[0] - mp[0]) + Math.abs(px[1] - mp[1]) + Math.abs(px[2] - mp[2]) > 0.5) continue;
+    const q = x.o.q * T / v;
+    x.o.q = q >= 20 ? Math.max(5, Math.round(q / 5) * 5) : Math.max(1, Math.round(q));
+  }
+}
 if (isGian()) applyNutriPlan(false);
+if (!S.planNorm) { for (const its of Object.values(S.plan.meals || {})) for (const it of its) normPlanItem(it); S.planNorm = 1; save(); }
 
 // medidas existentes (medidas.js): avaliação do nutricionista e série própria (JP7)
 function seedMeasures() {
@@ -444,7 +472,8 @@ function mealCardHtml(date, m, forceOpen) {
     for (const it of planItems) { if (skipList.includes(it)) continue; const e = items.find(x => x.pl === it.id); rows.push(e ? {e, it} : {it}); }
     for (const e of items) if (!planItems.some(it => it.id === e.pl)) rows.push({e});
     html += rows.map(({e, it}) => {
-      const nSubs = it ? it.opts.length - 1 : 0;
+      const aSubs = !it && e ? autoSubs(food(e.f) || e, e.q) : [];
+      const nSubs = it ? it.opts.length - 1 : aSubs.length;
       const sk = `${date}:${m.id}:${it ? it.id : e.id}`;
       const so = nSubs && openSubs[sk];
       const toggle = nSubs ? `<button class="subs-t ${so ? 'on' : ''}" data-action="toggle-subs" data-k="${sk}">⇆ ${nSubs} ${nSubs === 1 ? 'opção' : 'opções'} <span class="caret">▾</span></button>` : '';
@@ -458,7 +487,7 @@ function mealCardHtml(date, m, forceOpen) {
             <div class="food-q">${fmt0(e.q)} g · ${fmt0(em.k)} kcal</div></div>
           ${toggle}
           <button class="check on" data-action="uneat" data-meal="${m.id}" data-id="${e.id}" aria-label="Desmarcar ${esc(e.n)}">✓</button></div>`;
-        if (so) row += `<div class="subs">${planOptsHtml(it, e.oi, 'swap-to', `data-meal="${m.id}" data-entry="${e.id}"`)}</div>`;
+        if (so) row += `<div class="subs">${it ? planOptsHtml(it, e.oi, 'swap-to', `data-meal="${m.id}" data-entry="${e.id}"`) : autoSubsHtml(aSubs, `data-meal="${m.id}" data-id="${e.id}" data-kind="entry"`)}</div>`;
       } else {
         const oi = planOi(date, it), aq = planQ(date, it), f = food(it.opts[oi].f), pm = macrosOf(f, aq), adjd = aq !== it.opts[oi].q || oi !== 0;
         row = `<div class="food ${adjd ? 'sug' : ''}">
@@ -475,9 +504,12 @@ function mealCardHtml(date, m, forceOpen) {
     for (const x of ((day.extra || {})[m.id] || [])) {
       const f = food(x.f); if (!f) continue;
       const xm = macrosOf(f, x.q);
-      html += `<div class="food sug"><div class="food-main"><b>${esc(f.n)} <span class="adj">sugestão</span></b><div class="food-q">${fmt0(x.q)} g · ${fmt0(xm.k)} kcal</div></div>
+      const sk = `${date}:${m.id}:${x.id}`, subs = autoSubs(f, x.q), so = subs.length && openSubs[sk];
+      html += `<div class="food sug"><div class="food-main"><b>${esc(f.n)} <span class="adj">${x.own ? 'planejado' : 'sugestão'}</span></b><div class="food-q">${fmt0(x.q)} g · ${fmt0(xm.k)} kcal</div></div>
+        ${subs.length ? `<button class="subs-t ${so ? 'on' : ''}" data-action="toggle-subs" data-k="${sk}">⇆ ${subs.length} ${subs.length === 1 ? 'opção' : 'opções'} <span class="caret">▾</span></button>` : ''}
         <button class="x-btn" data-action="extra-del" data-meal="${m.id}" data-id="${x.id}" aria-label="Tirar sugestão">×</button>
         <button class="check" data-action="extra-eat" data-meal="${m.id}" data-id="${x.id}" aria-label="Marcar ${esc(f.n)} como comido"></button></div>`;
+      if (so) html += `<div class="subs">${autoSubsHtml(subs, `data-meal="${m.id}" data-id="${x.id}" data-kind="extra"`)}</div>`;
     }
     if (skipList.length) html += `<div class="skipped">Tirado de hoje: ${skipList.map(it => `<button data-action="unadj" data-item="${it.id}">${esc(food(it.opts[0].f).n)} ↺</button>`).join(' ')}</div>`;
     html += `<div class="meal-actions">
@@ -755,6 +787,34 @@ function makeEntry(foodId, q, extra = {}) {
   const f = food(foodId);
   return {id: uid(), f: foodId, n: f.n, k: f.k, p: f.p, c: f.c, g: f.g, q, ...extra};
 }
+// Trocas automáticas para qualquer alimento: entre os que você já registrou e os do plano, os de perfil
+// de macros parecido, na quantidade que iguala o macro principal (ou as kcal, se o alimento for misto).
+function autoSubs(f, q) {
+  if (!f || !q) return [];
+  const prof = x => { const e = [x.p * 4, x.c * 4, x.g * 9], t = e[0] + e[1] + e[2] || 1; return e.map(v => v / t); };
+  const pf = prof(f), mi = pf.indexOf(Math.max(...pf)), key = pf[mi] >= 0.5 ? ['p', 'c', 'g'][mi] : 'k';
+  const target = f[key] * q / 100;
+  if (!target) return [];
+  const ids = new Set();
+  for (const d of Object.values(S.days)) for (const arr of Object.values(d.meals || {})) for (const e of arr) ids.add(e.f);
+  for (const d of Object.values(S.days)) for (const arr of Object.values(d.extra || {})) for (const x of arr) ids.add(x.f);
+  for (const its of Object.values(S.plan.meals || {})) for (const it of its) for (const o of it.opts) ids.add(o.f);
+  const out = [];
+  for (const id of ids) {
+    const g = food(id); if (!g || g.n === f.n || !g[key]) continue;
+    const pg = prof(g), dist = Math.abs(pg[0] - pf[0]) + Math.abs(pg[1] - pf[1]) + Math.abs(pg[2] - pf[2]);
+    if (dist > 0.4) continue;
+    let gq = target / g[key] * 100; gq = gq >= 20 ? Math.round(gq / 5) * 5 : Math.max(1, Math.round(gq));
+    if (gq > 600) continue;
+    out.push({f: g, q: gq, dist});
+  }
+  return out.sort((a, b) => a.dist - b.dist).slice(0, 12);
+}
+function autoSubsHtml(subs, attrs) {
+  return subs.map((x, i) => { const om = macrosOf(x.f, x.q); return `<button class="opt ${i >= 4 ? 'more' : ''}" data-action="auto-swap" data-f="${esc(x.f.id)}" data-q="${x.q}" ${attrs}>
+    <div class="top-l"><b>${esc(x.f.n)} · ${fmt0(x.q)} g</b></div><div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}</div></button>`; }).join('')
+    + (subs.length > 4 ? `<button class="linkish small show-more" data-action="opts-more">Ver mais ${subs.length - 4} ${subs.length - 4 === 1 ? 'opção' : 'opções'} ▾</button>` : '');
+}
 function findPlanItem(mealId, itemId) { return (S.plan.meals[mealId] || []).find(i => i.id === itemId); }
 
 const RATE_ORD = {good: 0, warn: 1, bad: 2};
@@ -775,8 +835,8 @@ function planOptsHtml(pi, currentOi, action, extra = '') {
     const rt = i === 0 ? null : rateSwap(refM, om);
     const more = pos >= SHOW && i !== currentOi;
     return `<button class="opt ${currentOi === i ? 'current' : ''} ${more ? 'more' : ''}" data-action="${action}" data-oi="${i}" ${extra}>
-      <div class="top-l"><b>${esc(f.n)} · ${fmt0(o.q)} g</b>${i === 0 ? '<span class="chip">prescrito</span>' : `<span class="rate ${rt.cls}">${rt.txt}</span>`}</div>
-      <div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}${i ? `<br>${deltaText(refM, om)}` : ''}</div></button>`;
+      <div class="top-l"><b>${esc(f.n)} · ${fmt0(o.q)} g</b>${i === 0 ? '<span class="chip">prescrito</span>' : ''}</div>
+      <div class="delta">${fmt0(om.k)} kcal · P ${fmt1(om.p)} · C ${fmt1(om.c)} · G ${fmt1(om.g)}</div></button>`;
   }).join('') + (hidden > 0 ? `<button class="linkish small show-more" data-action="opts-more">Ver mais ${hidden} ${hidden === 1 ? 'opção' : 'opções'} ▾</button>` : '');
 }
 
@@ -1082,7 +1142,9 @@ function mealOpts(date, cs, mid) {
   const day = getDay(date), m = S.settings.meals.find(x => x.id === mid);
   const pend = (S.plan.meals[mid] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !(day.meals[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
     .map(it => { const oi = (day.adjO || {})[it.id] != null ? planOi(date, it) : recentOi(it, date); const q = (day.adj || {})[it.id] ?? it.opts[oi].q; return {it, oi, f: food(it.opts[oi].f), q, meal: m}; });
-  return compOptions(share, pend, date, mid);
+  // sem opção boa: aceita uma que pelo menos aproxime, para o dia não ficar sem saída
+  const o = compOptions(share, pend, date, mid);
+  return o.length ? o : compOptions(share, pend, date, mid, true);
 }
 // selo do dia no topo: verde = plano do dia fecha; laranja = há sugestões abaixo; vermelho = não fecha e não há sugestão aberta
 function dayCompNotice(date) {
@@ -1154,10 +1216,10 @@ function recentSet(date) {
 // Monta opções para fechar o saldo. Prioridade: mexer na quantidade do que já está nas próximas refeições
 // (com o alimento que ele costuma comer naquele item); depois adicionar algo que ele comeu nos últimos dias;
 // por último, alimentos de apoio. Adições sempre em porção prática.
-function compOptions(def, pend, date, nextId) {
+function compOptions(def, pend, date, nextId, relax = false) {
   const recent = recentSet(date);
   const kx = def.kx || 0;
-  const key = JSON.stringify([def.p, def.c, def.g, kx].map(r0)) + pend.map(x => x.it.id + x.q + x.oi).join();
+  const key = (relax ? 'r' : '') + JSON.stringify([def.p, def.c, def.g, kx].map(r0)) + pend.map(x => x.it.id + x.q + x.oi).join();
   if (compMemo[key]) return compMemo[key];
   // erro em kcal de cada macro + o total de kcal (inclui as kcal da proteína que passou, que saem de carbo ou gordura)
   const err = (rp, rc, rg) => (W.p * rp) ** 2 + (W.c * rc) ** 2 + (W.g * rg) ** 2 + 0.6 * (W.p * rp + W.c * rc + W.g * rg + kx) ** 2;
@@ -1236,7 +1298,7 @@ function compOptions(def, pend, date, nextId) {
   res.sort((a, b) => a.e - b.e);
   const out = [], seen = new Set();
   for (const r of res) {
-    if (err(...rest(r.items)) > base * (out.length < 3 ? 0.6 : 0.8)) continue; // precisa melhorar de verdade
+    if (err(...rest(r.items)) > base * (relax ? 0.9 : out.length < 3 ? 0.6 : 0.8)) continue; // precisa melhorar de verdade
     const k = r.items.map(it => it.c.f.n).sort().join('+');
     const lead = r.items[0].c.f.n;
     if (seen.has(k) || (r.items.length < 3 && seen.has(lead))) continue;
@@ -1840,7 +1902,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 52 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 53 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -1983,13 +2045,25 @@ document.addEventListener('click', ev => {
     case 'comp-toggle': { const mid = el.dataset.meal, cs = compState(date); compOpen[mid] = !(compOpen[mid] ?? (cs && cs.next && cs.next.id === mid)); render(); break; }
     case 'comp-split': compSplit = el.dataset.v === '1'; render(); break;
     case 'comp-skip': { const mid = el.dataset.meal; editDay(date, d => { d.compOff = {...(d.compOff || {}), [mid]: 1}; delete d.noComp; }); render(); toast('Sem sugestões nesta refeição', () => { editDay(date, d => { delete (d.compOff || {})[mid]; }); render(); }); break; }
+    case 'auto-swap': {
+      const {meal, id, kind, f: fid} = el.dataset, q = +el.dataset.q;
+      if (!food(fid)) break;
+      const before = JSON.stringify(getDay(date));
+      editDay(date, d => {
+        if (kind === 'extra') { const x = ((d.extra || {})[meal] || []).find(y => y.id === id); if (x) { x.f = fid; x.q = q; } }
+        else { const arr = d.meals[meal] || [], i = arr.findIndex(y => y.id === id); if (i >= 0) arr[i] = {...makeEntry(fid, q), id}; }
+      });
+      delete openSubs[`${date}:${meal}:${id}`];
+      render(); toast('Trocado', () => { S.days[date] = JSON.parse(before); save(); render(); });
+      break;
+    }
     case 'extra-eat': case 'extra-del': {
       const {meal, id} = el.dataset;
       editDay(date, d => {
         const list = (d.extra || {})[meal] || [], i = list.findIndex(x => x.id === id);
         if (i < 0) return;
         const [x] = list.splice(i, 1);
-        if (a === 'extra-eat' && food(x.f)) (d.meals[meal] ||= []).push(makeEntry(x.f, x.q, {comp: true, sug: x}));
+        if (a === 'extra-eat' && food(x.f)) (d.meals[meal] ||= []).push(makeEntry(x.f, x.q, x.own ? {sug: x} : {comp: true, sug: x}));
       });
       render(); break;
     }
@@ -2128,7 +2202,8 @@ document.addEventListener('click', ev => {
       editDay(date, d => {
         const e = (d.meals[mealId] || []).find(x => x.id === el.dataset.id);
         d.meals[mealId] = (d.meals[mealId] || []).filter(x => x.id !== el.dataset.id);
-        if (e && e.comp) ((d.extra ||= {})[mealId] ||= []).push(e.sug || {id: uid(), f: e.f, q: e.q});
+        // alimento avulso ou sugestão: desmarcar volta para o planejado (cinza escuro); só sai pelo ×
+        if (e && !e.pl) ((d.extra ||= {})[mealId] ||= []).push(e.sug || {id: uid(), f: e.f, q: e.q, own: !e.comp});
       });
       render();
       break;
