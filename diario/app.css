@@ -695,3 +695,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent-btn); }
 .choice { display: flex; flex-direction: column; gap: 8px; }
 .wiz-bar { height: 4px; border-radius: 2px; background: var(--line); margin-top: 10px; overflow: hidden; }
 .wiz-bar span { display: block; height: 100%; background: var(--accent-btn); border-radius: 2px; transition: width .35s cubic-bezier(.2, .8, .2, 1); }
+
+/* v66: aviso de mudança para o Shape */
+.card .moved-steps { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 12px; }
+.moved-steps .btn.wide { margin-bottom: 0; }
+.moved-steps .small { margin-top: 4px; }
+/* botões que são link ou rótulo de arquivo */
+a.btn, label.btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; text-decoration: none; color: var(--text); cursor: pointer; }
+a.btn.primary, label.btn.primary { color: var(--on-accent); }
+a.btn.wide, label.btn.wide { display: flex; }

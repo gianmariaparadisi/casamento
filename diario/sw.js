@@ -1,12 +1,12 @@
 // Funciona offline: com internet busca sempre a versão nova; sem internet usa a cópia guardada.
-const CACHE = 'diario-v65';
+const CACHE = 'diario-v66';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'foods.js', 'taco.js', 'lanches.js', 'ibge.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   // cache: 'reload' ignora o cache HTTP do navegador (o GitHub Pages guarda por 10 min)
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('diario-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const req = e.request;

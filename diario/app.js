@@ -447,8 +447,30 @@ function afterRender() {
   lastView = vk;
   if (animKey) { view.querySelectorAll('[data-anim]').forEach(e => { if (e.dataset.anim === animKey) e.classList.add('anim-in'); }); animKey = null; }
 }
+// v66: o app mudou para o repositório próprio (Shape). Esta cópia antiga só ajuda a levar os dados.
+const SHAPE_URL = 'https://gianmariaparadisi.github.io/shape/';
+function renderMoved() {
+  document.body.classList.add('welcome');
+  const has = Object.keys(S.days).length || Object.values(S.plan.meals || {}).some(a => a.length), sa = isStandalone(), ios = deviceInfo().ios;
+  view.innerHTML = `<div class="home-head"><div class="eyebrow">Mudamos de endereço</div><h1>Agora é Shape</h1></div>
+  <section class="card">
+    <p style="margin-top:0">O app ganhou nome e endereço novos. Esta versão não recebe mais novidades.</p>
+    ${!has ? `<a class="btn primary wide" href="${SHAPE_URL}">Abrir o Shape</a>`
+    : !sa ? `<p>Neste navegador seus dados já aparecem no Shape, não precisa fazer nada.</p><a class="btn primary wide" href="${SHAPE_URL}">Abrir o Shape</a>`
+    : `<div class="small muted" style="margin-bottom:8px">Para levar seus dados (${Object.keys(S.days).length} dias, plano e configurações):</div>
+      <ol class="moved-steps">
+        <li><button class="btn primary wide" data-action="copy-data">1. Copiar meus dados</button></li>
+        <li><a class="btn wide" href="${SHAPE_URL}" target="_blank" rel="noopener">2. Abrir o Shape no ${ios ? 'Safari' : 'navegador'}</a><div class="small muted">${ios ? 'Lá, toque em Compartilhar › Adicionar à Tela de Início e abra o Shape pelo ícone novo.' : 'Lá, instale o app pelo menu do navegador e abra pelo ícone novo.'}</div></li>
+        <li><b>3.</b> No Shape, toque em <b>Copiou os dados do app antigo? Toque aqui para colar</b>.</li>
+        <li><b>4.</b> Conferiu que está tudo lá? Pode apagar este ícone antigo.</li>
+      </ol>
+      <div class="small muted">Se colar não funcionar: <button class="linkish small" data-action="export">exportar como arquivo</button> e, no Shape, use Importar meu backup.</div>`}
+  </section>
+  ${has ? '<button class="linkish small" data-action="moved-stay" style="margin:4px 8px 24px">Continuar aqui por enquanto</button>' : ''}`;
+}
 function render0() {
   document.body.classList.toggle('browser', !isStandalone());
+  if (!sessionStorage.getItem('moved-stay')) return renderMoved();
   if (!S.settings.owner) return !isStandalone() && !localStorage.getItem('diario-browser-ok') ? renderInstall() : renderWelcome();
   if (S.settings.wiz != null) return renderWizard();
   document.body.classList.remove('welcome');
@@ -2715,7 +2737,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 65 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 66 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>
   <div class="small muted" style="margin:0 6px 20px">Plano, metas e suplementos: Dieta › Plano › Configurações. Divisão de treino e aeróbico: Treino › Configurações. Balanças: Medidas › Configurações.</div>`;
 }
@@ -2848,6 +2870,8 @@ document.addEventListener('click', ev => {
     case 'theme-pre': S.settings.theme = {...themeOf(), p: el.dataset.p, s: el.dataset.s, b: el.dataset.b}; S.settings.u = now(); save(); applyTheme(); render(); toast('Tema aplicado'); break;
     case 'browser-ok': localStorage.setItem('diario-browser-ok', '1'); render(); break;
     case 'install-now': if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); } break;
+    case 'copy-data': navigator.clipboard?.writeText(JSON.stringify(S)).then(() => toast('Copiado. Agora abra o Shape'), () => exportData()) ?? exportData(); break;
+    case 'moved-stay': sessionStorage.setItem('moved-stay', '1'); render(); break;
     case 'copy-link': navigator.clipboard?.writeText(location.href.split('#')[0]).then(() => toast('Link copiado'), () => toast(location.href)); break;
     case 'more': moreOpen[el.dataset.k] = !moreOpen[el.dataset.k]; render(); break;
     case 'todo': {
