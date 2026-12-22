@@ -991,8 +991,8 @@ function dayDev(d) {
   if (!x || !dayHasFood(x)) return {p: 0, c: 0, g: 0};
   let eat = ZERO, plan = ZERO;
   for (const m of S.settings.meals) { if (freePending(freeOf(x, m.id))) continue; eat = addM(eat, mealTotal(x, m.id)); plan = addM(plan, planMealTotal(m.id)); }
-  const a = carryDelta(d);
-  return {p: eat.p - (plan.p + a.p), c: eat.c - (plan.c + a.c), g: eat.g - (plan.g + a.g)};
+  // desvio contra o plano original: assim cada excesso/falta é dividido uma vez só nos 3 dias seguintes
+  return {p: eat.p - plan.p, c: eat.c - plan.c, g: eat.g - plan.g};
 }
 function carryDelta(date) {
   const from = S.settings.carryFrom;
