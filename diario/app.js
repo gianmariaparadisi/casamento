@@ -899,6 +899,7 @@ const GEN = {
   bread: ['Pão de forma integral', 'Pão francês', 'Goma de tapioca', 'Cuscuz de milho cozido'],
   tapioca: ['Goma de tapioca', 'Pão de forma integral', 'Cuscuz de milho cozido'],
   egg: ['Ovo mexido', 'Ovo inteiro cozido'],
+  clara: ['Clara de ovo cozida'],
   oil: ['Azeite de oliva'],
   nut: ['Castanha de caju', 'Mix de castanhas', 'Amendoim cru', 'Pasta de amendoim integral'],
 };
@@ -932,19 +933,23 @@ function planGenerate() {
     const vary = (list, key, min, max) => { if (F(list[0])) items.push({list, q: 0, key, min, max}); };
     const kd = kind[m.id];
     if (kd === 'main') { fix(GEN.leaf, 50, 'k'); fix(GEN.veg, 100, 'k'); fix(GEN.bean, 80, 'c'); vary(GEN.protMain, 'p', 40, 250); vary(GEN.carbMain, 'c', 30, 350); vary(GEN.oil, 'g', 2, 15); }
-    else if (kd === 'bf') { fix(GEN.fruit, 80, 'c'); vary(GEN.protBf, 'p', 50, 150); vary(GEN.carbBf, 'c', 15, 100); vary(GEN.nut, 'g', 8, 30); }
+    else if (kd === 'bf') { fix(GEN.fruit, 80, 'c'); vary(GEN.protBf, 'p', 50, 150); vary(GEN.clara, 'p', 30, 150); vary(GEN.carbBf, 'c', 15, 100); vary(GEN.nut, 'g', 8, 30); }
     else {
       // lanches variados: iogurte com fruta e whey; pão com queijo; à noite, tapioca com ovo
       const n = snackN++, late = (mealTime(m) ?? 0) >= 20 * 60 || /ceia/i.test(m.name);
-      if (late) { vary(GEN.egg, 'p', 50, 150); vary(GEN.tapioca, 'c', 15, 60); vary(GEN.nut, 'g', 8, 30); }
+      if (late) { vary(GEN.egg, 'p', 50, 150); vary(GEN.clara, 'p', 30, 150); vary(GEN.tapioca, 'c', 15, 60); vary(GEN.nut, 'g', 8, 30); }
       else if (n % 2 === 0) { fix(GEN.yog, 170, 'p'); vary(GEN.fruit, 'c', 60, 200); vary(GEN.whey, 'p', 15, 40); vary(GEN.nut, 'g', 8, 30); }
       else { vary(GEN.cottage, 'p', 30, 150); vary(GEN.bread, 'c', 20, 80); fix(GEN.fruit, 80, 'c'); vary(GEN.nut, 'g', 8, 30); }
     }
     const sum = mm => items.reduce((t, x) => t + F(x.list[0])[mm] * x.q / 100, 0);
-    for (let it = 0; it < 40; it++) for (const x of items) {
+    // mínimos quadrados em kcal (proteína pesa mais): cada item variável vai para a quantidade que mais aproxima
+    // os três macros ao mesmo tempo, sem passar dos limites práticos (abaixo do mínimo, sai da refeição)
+    const WM = {p: 8, c: 4, g: 9};
+    for (let it = 0; it < 60; it++) for (const x of items) {
       if (x.fixed) continue;
-      const f0 = F(x.list[0]), rest = tg[x.key] - (sum(x.key) - f0[x.key] * x.q / 100);
-      const q = rest / f0[x.key] * 100; x.q = q < x.min * 0.6 ? 0 : Math.min(x.max, Math.max(x.min, q));
+      const f0 = F(x.list[0]); let num = 0, den = 0;
+      for (const mm of ['p', 'c', 'g']) { const a = f0[mm] / 100, r = tg[mm] - (sum(mm) - a * x.q); num += WM[mm] ** 2 * a * r; den += WM[mm] ** 2 * a * a; }
+      const q = den ? num / den : 0; x.q = q < x.min * 0.6 ? 0 : Math.min(x.max, Math.max(x.min, q));
     }
     for (const x of items) x.q = rq(x.q);
     for (let i = items.length - 1; i >= 0; i--) if (!(items[i].q > 0)) items.splice(i, 1);
@@ -2110,7 +2115,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 62 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 63 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
