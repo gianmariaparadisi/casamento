@@ -461,7 +461,7 @@ function renderMoved() {
       <ol class="moved-steps">
         <li><button class="btn primary wide" data-action="copy-data">1. Copiar meus dados</button></li>
         <li><a class="btn wide" href="${SHAPE_URL}" target="_blank" rel="noopener">2. Abrir o Shape no ${ios ? 'Safari' : 'navegador'}</a><div class="small muted">${ios ? 'Lá, toque em Compartilhar › Adicionar à Tela de Início e abra o Shape pelo ícone novo.' : 'Lá, instale o app pelo menu do navegador e abra pelo ícone novo.'}</div></li>
-        <li><b>3.</b> No Shape, toque em <b>Copiou os dados do app antigo? Toque aqui para colar</b>.</li>
+        <li><b>3.</b> No Shape, toque em <b>Começar</b> e, no fim, vá em <b>Ajustes › Backup › Colar dados copiados do app antigo</b>.</li>
         <li><b>4.</b> Conferiu que está tudo lá? Pode apagar este ícone antigo.</li>
       </ol>
       <div class="small muted">Se colar não funcionar: <button class="linkish small" data-action="export">exportar como arquivo</button> e, no Shape, use Importar meu backup.</div>`}
