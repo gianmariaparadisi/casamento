@@ -1030,7 +1030,7 @@ function kcalBars(n) {
   const days = [];
   for (let i = n - 1; i >= 0; i--) days.push(addDays(end, -i));
   const vals = days.map(d => { const x = S.days[d]; return {d, v: x && dayHasFood(x) ? dayTotal(x).k : null, free: !!(x && Object.keys(x.free || {}).length)}; });
-  const got = vals.filter(v => v.v != null);
+  const got = vals.filter(v => v.v != null && v.d !== end); // média só de dias completos
   if (!got.length) return '<div class="empty">Marque as refeições no Diário para ver as calorias aqui.</div>';
   const avg = got.reduce((s, v) => s + v.v, 0) / got.length;
   const plan = planDayTotal().k;
@@ -1321,7 +1321,8 @@ function dietWeekHtml(t, sel = t) {
     const d = addDays(t, -i), x = S.days[d];
     const has = x && dayHasFood(x), tot = has ? dayTotal(x) : null, free = x && Object.keys(x.free || {}).length;
     let cls = '', mark = '';
-    if (has && plan.k) {
+    // hoje ainda não acabou: aparece o total, mas fica fora da média e sem selo
+    if (has && plan.k && d !== todayISO()) {
       const st = status(tot.k, plan.k).cls;
       cls = st === 'ok' ? 'ok' : st === 'over' ? 'over' : 'miss';
       mark = st === 'ok' ? '✓' : st === 'over' ? '+' : '−';
@@ -1334,7 +1335,7 @@ function dietWeekHtml(t, sel = t) {
       <span class="tw-m">${mark}${free ? '<sup>L</sup>' : ''}</span>
       <i class="${has && tot.p >= plan.p * 0.9 ? 'p' : ''}"></i></button>`);
   }
-  const lines = stats.n ? [`Dias no plano (±10% das kcal): <b>${stats.on}/7</b>`, `Proteína batida: <b>${stats.prot}/7</b> · média <b>${fmt0(stats.k / stats.n)} kcal</b>`] : ['Nenhum dia registrado nesta semana ainda.'];
+  const lines = stats.n ? [`Dias no plano (±10% das kcal): <b>${stats.on}/${stats.n}</b>`, `Proteína batida: <b>${stats.prot}/${stats.n}</b> · média <b>${fmt0(stats.k / stats.n)} kcal</b>`, `<span class="muted">Só dias completos (${stats.n} ${stats.n === 1 ? 'dia' : 'dias'}); hoje entra amanhã.</span>`] : ['Nenhum dia completo registrado nesta semana ainda.'];
   return `<div class="tweek">${cells.join('')}</div><div class="small" style="margin-top:8px;line-height:1.6">${lines.join('<br>')}</div>
     <div class="legend" style="margin-top:6px"><span><i class="lg-prot"></i>proteína do plano</span><span>L = refeição livre</span><span>toque num dia para abrir</span></div>`;
 }
@@ -1815,7 +1816,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 47 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 48 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
