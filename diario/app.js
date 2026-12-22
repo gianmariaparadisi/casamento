@@ -468,7 +468,7 @@ function mealCardHtml(date, m, forceOpen) {
           ${toggle}
           <button class="x-btn" data-action="skip-item" data-item="${it.id}" aria-label="Não vou comer ${esc(f.n)}">×</button>
           <button class="check" data-action="eat-item" data-meal="${m.id}" data-item="${it.id}" aria-label="Marcar ${esc(f.n)} como comido"></button></div>`;
-        if (so) row += `<div class="subs">${planOptsHtml(it, -1, 'eat-opt', `data-meal="${m.id}" data-item="${it.id}"`)}<button class="linkish small" data-action="eat-other" data-meal="${m.id}" data-item="${it.id}">Comi outra coisa</button></div>`;
+        if (so) row += `<div class="subs">${planOptsHtml(it, (day.adjO || {})[it.id] ?? 0, 'eat-opt', `data-meal="${m.id}" data-item="${it.id}"`)}<button class="linkish small" data-action="eat-other" data-meal="${m.id}" data-item="${it.id}">Comi outra coisa</button></div>`;
       }
       return row;
     }).join('');
@@ -1265,7 +1265,9 @@ function extPart(cs, mid) {
   for (let i = 0; i < cs.remaining.length; i++) {
     const m = cs.remaining[i], f = (planMealTotal(m.id).k || 1) / tot, last = i === cs.remaining.length - 1;
     for (const k of ['k', 'p', 'c', 'g']) acc[k] += cs.ext[k] * f;
-    const own = cs.own[m.id] || Z, take = last || !shareOk(protFloor({k: acc.k + own.k, p: acc.p + own.p, c: acc.c + own.c, g: acc.g + own.g}));
+    // decide só pelo pedaço "de fora": se dependesse do que já foi aceito na refeição, aceitar uma sugestão
+    // mudaria a divisão e a sugestão seguinte desfaria a anterior (vai e volta)
+    const take = last || !shareOk(protFloor(acc));
     if (m.id === mid) return take ? acc : {...Z};
     if (take) acc = {...Z};
   }
@@ -1295,19 +1297,20 @@ function compHtml(date, mid) {
   if (!cs.remaining.some(m => m.id === mid)) return '';
   const day = getDay(date), m = S.settings.meals.find(x => x.id === mid);
   const share = mealShare(cs, mid);
-  if (shareOk(share)) return isNext ? `<div class="comp-off small muted">Saldo do dia: ${balTxt(cs.def)}. Esta refeição já está redonda; o ajuste fica para ${(t => t ? esc(t.name || t.id) : 'as próximas')(cs.remaining.find(m => !shareOk(mealShare(cs, m.id))))}.</div>` : '';
+  if (shareOk(share)) return '';
   const pend = (S.plan.meals[mid] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !(day.meals[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
     .map(it => { const oi = (day.adjO || {})[it.id] != null ? planOi(date, it) : recentOi(it, date); const q = (day.adj || {})[it.id] ?? it.opts[oi].q; return {it, oi, f: food(it.opts[oi].f), q, meal: m}; });
   const opts = compOptions(share, pend, date, mid);
   compCache[mid] = opts;
+  if (!opts.length) return isNext && nAdj ? `<div class="comp-off small muted">${undoAdj}</div>` : '';
   const open = compOpen[mid] ?? isNext;
   const itemTxt = it => it.c.kind === 'add' ? `+ ${esc(it.c.f.n)} <b>${fmt0(it.x)} g</b>` : `${it.x > 0 ? '↑' : '↓'} ${esc(it.c.f.n)} <b>${it.c.q + it.x ? fmt0(it.c.q + it.x) + ' g' : 'pular'}</b> <s class="muted">${fmt0(it.c.q)} g</s>`;
   const more = compMore[mid];
   return `<div class="comp ${open ? '' : 'closed'}">
     <button class="comp-h comp-tg" data-action="comp-toggle" data-meal="${mid}">Sugestões para esta refeição: <b>${balTxt(share)}</b> <span class="caret">${open ? '▴' : '▾'}</span></button>
-    ${open ? `<div class="small muted" style="margin-bottom:6px">É a parte desta refeição no saldo do dia (${balTxt(cs.def)}${carryDelta(date).k ? `, já com o ajuste dos dias anteriores: ${carryTxt(carryDelta(date))}` : ''}). Esta refeição resolve o que mudou nela mais a parte dela do que veio de fora.</div>
+    ${open ? `
     ${opts.length ? opts.map((o, i) => `<button class="comp-o ${i >= 3 && !more ? 'hide' : ''}" data-action="comp-add" data-meal="${mid}" data-i="${i}"><span>${o.items.map(itemTxt).join('<br>')}</span><small>Depois disso fica: ${balTxt(o.left)} · ${signed(o.m.k)} kcal</small></button>`).join('') + (opts.length > 3 ? `<button class="linkish small" data-action="comp-more" data-meal="${mid}">${more ? 'Ver menos' : `Ver mais ${opts.length - 3} opções`}</button>` : '')
-      : '<div class="small muted">Nenhum ajuste simples nesta refeição. Dá para seguir o plano.</div>'}
+      : ''}
     <button class="linkish small" data-action="comp-skip" data-meal="${mid}">Agora não</button> ${isNext ? undoAdj : ''}` : ''}</div>`;
 }
 let compCache = {}, undoComp = () => {}, compSplit = true, compMore = {}, compOpen = {};
@@ -1826,7 +1829,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 49 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 50 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -2123,9 +2126,16 @@ document.addEventListener('click', ev => {
     case 'eat-opt': {
       const {mealId, itemId} = el.dataset.meal ? {mealId: el.dataset.meal, itemId: el.dataset.item} : sheetCtx;
       delete openSubs[`${date}:${mealId}:${itemId}`];
-      const it = findPlanItem(mealId, itemId), o = it.opts[+el.dataset.oi];
-      editDay(date, d => (d.meals[mealId] ||= []).push(makeEntry(o.f, o.q, {pl: it.id, oi: +el.dataset.oi})));
+      // escolher a troca num item cinza só planeja: continua cinza (não conta como comido),
+      // mas o dia já passa a contar com ela e o sugestor ajusta a diferença
+      const it = findPlanItem(mealId, itemId), oi = +el.dataset.oi, o = it.opts[oi];
+      const prev = {a: ((S.days[date] || {}).adj || {})[it.id], o: ((S.days[date] || {}).adjO || {})[it.id]};
+      editDay(date, d => {
+        if (oi === 0) { delete (d.adj || {})[it.id]; delete (d.adjO || {})[it.id]; }
+        else { (d.adj ||= {})[it.id] = o.q; (d.adjO ||= {})[it.id] = oi; }
+      });
       closeSheet(); render();
+      toast(oi === 0 ? 'Voltou ao prescrito' : 'Troca planejada. Marque quando comer', () => { editDay(date, d => { if (prev.a == null) delete (d.adj || {})[it.id]; else (d.adj ||= {})[it.id] = prev.a; if (prev.o == null) delete (d.adjO || {})[it.id]; else (d.adjO ||= {})[it.id] = prev.o; }); render(); });
       break;
     }
     case 'eat-other': {
