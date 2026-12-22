@@ -1075,11 +1075,24 @@ const pastMealsNow = () => S.settings.meals.filter(m => mealTime(m) != null && n
 // ainda tem item do plano em cinza (nem comido nem tirado) ou sugestão aceita por comer
 const mealOpen = (day, mid) => (S.plan.meals[mid] || []).some(it => it.opts[0] && food(it.opts[0].f) && !((day.meals || {})[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
   || ((day.extra || {})[mid] || []).length > 0;
-// aviso discreto no topo quando todas as refeições abertas estão com "Agora não" e o dia não fecha
+// opções do sugestor para uma refeição (vazio se ela já está redonda)
+function mealOpts(date, cs, mid) {
+  const share = mealShare(cs, mid);
+  if (shareOk(share)) return [];
+  const day = getDay(date), m = S.settings.meals.find(x => x.id === mid);
+  const pend = (S.plan.meals[mid] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !(day.meals[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
+    .map(it => { const oi = (day.adjO || {})[it.id] != null ? planOi(date, it) : recentOi(it, date); const q = (day.adj || {})[it.id] ?? it.opts[oi].q; return {it, oi, f: food(it.opts[oi].f), q, meal: m}; });
+  return compOptions(share, pend, date, mid);
+}
+// selo do dia no topo: verde = plano do dia fecha; laranja = há sugestões abaixo; vermelho = não fecha e não há sugestão aberta
 function dayCompNotice(date) {
+  if (date !== todayISO() || !S.settings.meals.some(m => planMealTotal(m.id).k)) return '';
   const cs = compState(date);
-  if (!cs || !cs.allOff) return '';
-  return `<div class="comp-off small muted">Do jeito que está, o dia não fecha: ${balTxt(cs.def)}. <button class="linkish small" data-action="comp-unskip">Reabrir sugestões</button></div>`;
+  if (!cs) return `<div class="daystat ok">✓ Plano do dia fechando</div>`;
+  const withOpts = cs.allOff ? [] : cs.remaining.filter(m => mealOpts(date, cs, m.id).length);
+  if (withOpts.length) return `<div class="daystat warn">Sugestões em ${withOpts.map(m => esc(m.name.replace(/^.*·\s*/, ''))).join(', ')} <span class="muted">· ${balTxt(cs.def)}</span></div>`;
+  const off = Object.keys(getDay(date).compOff || {}).length;
+  return `<div class="daystat bad">O dia não fecha: ${balTxt(cs.def)}${off ? ' <button class="linkish small" data-action="comp-unskip">Reabrir sugestões</button>' : ''}</div>`;
 }
 function compState(date) {
   if (date !== todayISO()) return null;
@@ -1298,9 +1311,7 @@ function compHtml(date, mid) {
   const day = getDay(date), m = S.settings.meals.find(x => x.id === mid);
   const share = mealShare(cs, mid);
   if (shareOk(share)) return '';
-  const pend = (S.plan.meals[mid] || []).filter(it => it.opts[0] && food(it.opts[0].f) && !(day.meals[mid] || []).some(e => e.pl === it.id) && (day.adj || {})[it.id] !== 0)
-    .map(it => { const oi = (day.adjO || {})[it.id] != null ? planOi(date, it) : recentOi(it, date); const q = (day.adj || {})[it.id] ?? it.opts[oi].q; return {it, oi, f: food(it.opts[oi].f), q, meal: m}; });
-  const opts = compOptions(share, pend, date, mid);
+  const opts = mealOpts(date, cs, mid);
   compCache[mid] = opts;
   if (!opts.length) return isNext && nAdj ? `<div class="comp-off small muted">${undoAdj}</div>` : '';
   const open = compOpen[mid] ?? isNext;
@@ -1829,7 +1840,7 @@ function renderSettings() {
     <div class="small muted" style="margin-bottom:10px">Os dados ficam salvos neste aparelho. Exporte de vez em quando para não perder nada, e use o mesmo arquivo para passar para outro aparelho.</div>
     <div class="row wrap"><button class="btn primary" data-action="export">Exportar dados</button>
     <label class="btn">Importar arquivo<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    <div class="small muted" style="margin-top:10px">Versão 50 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
+    <div class="small muted" style="margin-top:10px">Versão 51 · ${Object.keys(S.days).length} dias registrados · ${Object.keys(S.foods).length} alimentos próprios</div>
   </section>`;
 }
 const shortDateFull = s => { const d = parseISO(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };

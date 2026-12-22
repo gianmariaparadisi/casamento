@@ -501,3 +501,9 @@ body.welcome #tabs, body.welcome .top { display: none; }
 .search-list li.fam-v { padding-left: 16px; font-size: 14px; }
 .search-list li.tbca { display: block; }
 .search-list li.tbca a { color: var(--accent-strong); }
+
+.daystat { margin: 10px 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; font-weight: 600; }
+.daystat.ok { background: var(--good-soft); color: var(--good); }
+.daystat.warn { background: var(--warn-soft); color: var(--warn); }
+.daystat.bad { background: var(--bad-soft); color: var(--bad); }
+.daystat .muted { font-weight: 400; }
